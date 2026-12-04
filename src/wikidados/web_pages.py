@@ -67,8 +67,8 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
     </div>
     <div id="info-card" class="card">
       <div class="row"><span class="muted">Origem</span><strong id="origem">-</strong></div>
-      <div class="row"><span class="muted">Destino</span><strong id="destino">-</strong></div>
-      <div class="row"><span class="muted">Data</span><strong id="data-exec">-</strong></div>
+      <div class="row"><span class="muted">Destino / Núcleo</span><strong id="destino">-</strong></div>
+      <div class="row"><span class="muted">Validade do Link</span><strong id="validade">-</strong></div>
       <div class="row"><span class="muted">Velocidade</span><strong id="velocidade">-</strong></div>
       <div class="row"><span class="muted">Última atualização</span><strong id="atualizado">-</strong></div>
     </div>
@@ -85,7 +85,7 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
       maxZoom: 18,
       attribution: '&copy; OpenStreetMap'
     }}).addTo(map);
-    let marker = null;
+    let marker = null, routeLine = null;
 
     async function refresh() {{
       if (document.visibilityState !== 'visible') return;
@@ -102,13 +102,18 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
         document.getElementById('status-badge').textContent = d.status || '-';
         document.getElementById('origem').textContent = d.origem || '-';
         document.getElementById('destino').textContent = d.destino || '-';
-        document.getElementById('data-exec').textContent = d.data_execucao || '-';
+        document.getElementById('validade').textContent = d.expires_at ? new Date(d.expires_at).toLocaleString('pt-BR') : '-';
+        if (Array.isArray(d.route_points) && d.route_points.length > 1) {{
+          const pts = d.route_points.map(p => [p.lat, p.lng]);
+          if (routeLine) map.removeLayer(routeLine);
+          routeLine = L.polyline(pts, {{ color: '#0047AB', weight: 4 }}).addTo(map);
+        }}
         if (d.ultima_posicao) {{
           const {{ lat, lng, velocidade, recebida_em }} = d.ultima_posicao;
           document.getElementById('velocidade').textContent = Math.round(velocidade || 0) + ' km/h';
           document.getElementById('atualizado').textContent = recebida_em ? new Date(recebida_em).toLocaleTimeString('pt-BR') : '-';
           if (!marker) {{
-            marker = L.circleMarker([lat, lng], {{ radius: 9, color: '#FFF', weight: 2, fillColor: '#0047AB', fillOpacity: 0.95 }}).addTo(map);
+            marker = L.circleMarker([lat, lng], {{ radius: 9, color: '#FFF', weight: 2, fillColor: '#D4A017', fillOpacity: 0.95 }}).addTo(map);
             map.setView([lat, lng], 13);
           }} else {{
             marker.setLatLng([lat, lng]);
@@ -322,21 +327,31 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
             <option value="peixe_vivo">Peixe Vivo</option>
             <option value="suinos">Suínos</option>
           </select>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-primary btn-sm" type="button" onclick="exportKpis('kmz')" style="flex:1;">KMZ</button>
+            <button class="btn btn-gold btn-sm" type="button" onclick="exportKpis('xlsx')" style="flex:1;">XLSX</button>
+          </div>
         </div>
       </div>
       <div class="grid grid-4">
-        <div class="card kpi" style="cursor:pointer; border-color:#0047AB;" onclick="selectKpiMetric('speed', this)"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (clique p/ heatmap)</div></div>
-        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('brake', this)"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas (clique p/ heatmap)</div></div>
+        <div class="card kpi" style="cursor:pointer; border-color:#0047AB;" onclick="selectKpiMetric('speed', this)"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (clique p/ mapa)</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('brake', this)"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas</div></div>
         <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('security', this)"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Celular / Vel. / Lenta</div></div>
         <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('km', this)"><h2>Km Rodado</h2><div class="kpi-val" id="kpi-km">--</div><div class="kpi-sub">Total consolidado</div></div>
       </div>
       <div class="card" style="margin-top:12px;">
-        <h2>Heatmap por Área — <span id="kpi-heat-title">Velocidade Média</span></h2>
+        <h2>
+          <span>Mapa KPI — <span id="kpi-heat-title">Velocidade Média</span></span>
+          <span class="seg-bar" style="margin:0; padding:0;">
+            <button class="seg-btn active" id="btn-kpi-mode-heat" type="button" onclick="setKpiMapMode('heat', this)">Heatmap</button>
+            <button class="seg-btn" id="btn-kpi-mode-pts" type="button" onclick="setKpiMapMode('points', this)">Pontos</button>
+          </span>
+        </h2>
         <div id="kpi-map" style="width:100%; height:340px; border-radius:12px; border:1px solid #E2E8F0;"></div>
       </div>
       <div class="card" style="margin-top:12px;">
-        <h2>Detalhamento por Categoria de Evento</h2>
-        <div id="kpi-events-detail"></div>
+        <h2>Categorias de Eventos (clique para ver no mapa)</h2>
+        <div id="kpi-events-detail" class="grid grid-4"></div>
       </div>
     </section>
 
@@ -382,8 +397,8 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           </form>
         </div>
         <div class="card">
-          <h2>Vouchers Recentes</h2>
-          <div class="table-wrap"><table><thead><tr><th>Placa</th><th>Rota</th><th>Data</th><th>Status</th><th>PWA</th></tr></thead><tbody id="vouchers-body"></tbody></table></div>
+          <h2>Viagens &amp; Vouchers (TTL 24h)</h2>
+          <div class="table-wrap"><table><thead><tr><th>Placa / UID</th><th>Origem &rarr; Destino</th><th>Status</th><th>Vínculo / PWA</th></tr></thead><tbody id="vouchers-body"></tbody></table></div>
         </div>
       </div>
     </section>
@@ -452,8 +467,8 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 <script>
 const BASE = "__BASE_PATH__";
 const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", peixe_vivo: "#0E7490", suinos: "#7C3AED", abatedouro: "#0F172A", outros: "#64748B" };
-let map, layerGroup, focusLayer, mdmMap, mdmLayer, routeMap, routeLayer, kpiMap, kpiHeatLayer;
-let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], activeProfile = "Todos", activeKpiMetric = "speed", CURRENT_USER = null;
+let map, layerGroup, focusLayer, mdmMap, mdmLayer, routeMap, routeLayer, kpiMap, kpiHeatLayer, kpiPointsLayer;
+let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], activeProfile = "Todos", activeKpiMetric = "speed", kpiMapMode = "heat", lastKpiData = {}, CURRENT_USER = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path, opts = {}) {
@@ -662,6 +677,14 @@ function initKpiMap() {
   if (kpiMap) return;
   kpiMap = L.map("kpi-map").setView([-24.28, -53.84], 10);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(kpiMap);
+  kpiPointsLayer = L.layerGroup().addTo(kpiMap);
+}
+
+function setKpiMapMode(mode, btnEl) {
+  kpiMapMode = mode;
+  document.getElementById("btn-kpi-mode-heat").classList.toggle("active", mode === "heat");
+  document.getElementById("btn-kpi-mode-pts").classList.toggle("active", mode === "points");
+  renderKpiMapLayer();
 }
 
 function selectKpiMetric(metric, cardEl) {
@@ -669,36 +692,73 @@ function selectKpiMetric(metric, cardEl) {
   document.querySelectorAll("#tab-kpis .kpi").forEach(c => c.style.borderColor = "#E2E8F0");
   if (cardEl) cardEl.style.borderColor = "#0047AB";
   const titles = { speed: "Velocidade Média", brake: "Frenagem Brusca (Aves Vivas)", security: "Eventos de Segurança", km: "Km Rodado / Atividade" };
-  document.getElementById("kpi-heat-title").textContent = titles[metric] || metric;
+  document.getElementById("kpi-heat-title").textContent = titles[metric] || metric.replace("cat:", "Evento: ");
   loadKpis();
 }
 
-async function loadKpis() {
+function _kpiQueryString() {
   const preset = document.getElementById("kpi-preset").value;
   const start = document.getElementById("kpi-start").value;
   const end = document.getElementById("kpi-end").value;
   const perfil = document.getElementById("kpi-perfil").value;
   const qs = new URLSearchParams({ preset, perfil_frota: perfil, metric: activeKpiMetric });
   if (preset === "custom" && start && end) { qs.set("start", start); qs.set("end", end); }
-  const k = await api(`/api/v1/kpis?${qs.toString()}`).catch(() => ({}));
+  return qs.toString();
+}
+
+function exportKpis(fmt) {
+  window.location.href = `${BASE}/api/v1/kpis/export.${fmt}?${_kpiQueryString()}`;
+}
+
+function renderKpiMapLayer() {
+  initKpiMap();
+  if (kpiHeatLayer) { kpiMap.removeLayer(kpiHeatLayer); kpiHeatLayer = null; }
+  if (kpiPointsLayer) kpiPointsLayer.clearLayers();
+  const pts = lastKpiData.map_points || [];
+  if (!pts.length) return;
+  if (kpiMapMode === "heat" && typeof L.heatLayer === "function") {
+    kpiHeatLayer = L.heatLayer(pts.map(p => [p.lat, p.lng, p.weight || 0.8]), { radius: 22, blur: 16, maxZoom: 14 }).addTo(kpiMap);
+  } else {
+    pts.forEach(p => {
+      L.circleMarker([p.lat, p.lng], { radius: 6, color: "#FFF", weight: 1.5, fillColor: "#D4A017", fillOpacity: 0.9 })
+        .bindPopup(`<b>${esc(p.placa || "-")}</b><br>${esc(p.label)}<br>${Math.round(p.velocidade || 0)} km/h`)
+        .addTo(kpiPointsLayer);
+    });
+  }
+}
+
+async function loadKpis() {
+  const k = await api(`/api/v1/kpis?${_kpiQueryString()}`).catch(() => ({}));
+  lastKpiData = k;
   document.getElementById("kpi-speed").textContent = k.velocidade_media_kmh ?? "--";
   document.getElementById("kpi-brake").textContent = k.frenagem_brusca_aves_24h ?? "--";
   document.getElementById("kpi-sec").textContent = k.eventos_seguranca_24h ?? "--";
   document.getElementById("kpi-km").textContent = k.km_rodado_7d ?? "--";
   const cats = Object.entries(k.eventos_por_categoria_24h || {});
-  document.getElementById("kpi-events-detail").innerHTML = cats.map(([c, q]) => `<div class="list-item"><span>${esc(c)}</span><span class="badge">${esc(q)}</span></div>`).join("") || "<small>Sem eventos no período</small>";
+  document.getElementById("kpi-events-detail").innerHTML = cats.map(([c, q]) => {
+    const activeBorder = activeKpiMetric === `cat:${c}` ? "border-color:#0047AB;" : "";
+    return `<div class="card kpi" style="cursor:pointer; ${activeBorder}" onclick="selectKpiMetric('cat:${esc(c)}', this); document.getElementById('kpi-map').scrollIntoView({behavior:'smooth'});"><h2>${esc(c)}</h2><div class="kpi-val">${esc(q)}</div><div class="kpi-sub">ver no mapa</div></div>`;
+  }).join("") || "<small>Sem eventos no período</small>";
+  renderKpiMapLayer();
+}
 
-  initKpiMap();
-  if (kpiHeatLayer) { kpiMap.removeLayer(kpiHeatLayer); kpiHeatLayer = null; }
-  const pts = k.heatmap_points || [];
-  if (pts.length && typeof L.heatLayer === "function") {
-    kpiHeatLayer = L.heatLayer(pts, { radius: 22, blur: 16, maxZoom: 14 }).addTo(kpiMap);
-  }
+async function linkVoucherPrompt(token) {
+  const nucStr = prompt("Número do Núcleo do produtor (ex: 101):");
+  if (nucStr === null) return;
+  const nucleo = parseInt(nucStr.replace(/\D/g, ""), 10);
+  const prod = prompt("Nome/Referência do produtor (opcional):") || null;
+  await api(`/api/v1/vouchers/${encodeURIComponent(token)}/vincular`, { method: "PATCH", body: JSON.stringify({ nucleo: isNaN(nucleo) ? null : nucleo, produtor_ref: prod }) });
+  loadVouchers();
 }
 
 async function loadVouchers() {
   const rows = await api("/api/v1/vouchers").catch(() => []);
-  document.getElementById("vouchers-body").innerHTML = rows.map(v => `<tr><td><b>${esc(v.ativo_placa || "-")}</b></td><td>${esc(v.origem_nome)} &rarr; ${esc(v.destino_nome)}</td><td>${esc(v.data_execucao)}</td><td><span class="badge">${esc(v.status)}</span></td><td><a href="${BASE}/r/${esc(v.voucher_token)}" target="_blank">Abrir</a></td></tr>`).join("");
+  const isSup = CURRENT_USER.role !== "user";
+  document.getElementById("vouchers-body").innerHTML = rows.map(v => {
+    const uidShort = String(v.voucher_uid || "").slice(0, 8);
+    const linkBtn = isSup ? `<button class="btn btn-cyan btn-sm" onclick="linkVoucherPrompt('${esc(v.voucher_token)}')">Vincular</button>` : "";
+    return `<tr><td><b>${esc(v.ativo_placa || "-")}</b><br><small style="color:#475569">${esc(uidShort)} ${v.auto_criado ? "• AUTO" : ""}</small></td><td>${esc(v.origem_nome)} &rarr; ${esc(v.destino_nome)}</td><td><span class="badge">${esc(v.status)}</span></td><td style="display:flex;gap:6px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="${BASE}/r/${esc(v.voucher_token)}" target="_blank">PWA</a>${linkBtn}</td></tr>`;
+  }).join("");
   if (CURRENT_USER.role !== "user") {
     const data = await api("/api/v1/catalogs").catch(() => ({ ativos: [], cercas: [] }));
     document.getElementById("ativo").innerHTML = data.ativos.map(a => `<option value="${esc(a.wikidados_id)}">${esc(a.placa)} - ${esc(a.descricao)}</option>`).join("");

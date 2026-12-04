@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -251,10 +252,11 @@ class PostgresVoucherRepository:
         sql = """
             SELECT
                 e.*,
+                a.wikidados_id AS ativo_wikidados_id,
                 a.placa AS ativo_placa,
                 a.descricao AS ativo_descricao,
                 co.nome AS origem_nome,
-                cd.nome AS destino_nome,
+                COALESCE(cd.nome, CASE WHEN e.nucleo IS NOT NULL THEN 'N' || e.nucleo::text ELSE 'A definir' END) AS destino_nome,
                 cd.lat_centro AS destino_lat,
                 cd.lng_centro AS destino_lng,
                 p.lat AS ultima_lat,
@@ -265,7 +267,7 @@ class PostgresVoucherRepository:
             FROM wikidados.entregas_voucher e
             JOIN wikidados.ativos a ON a.id = e.ativo_id
             JOIN wikidados.cercas co ON co.id = e.cerca_origem_id
-            JOIN wikidados.cercas cd ON cd.id = e.cerca_destino_id
+            LEFT JOIN wikidados.cercas cd ON cd.id = e.cerca_destino_id
             LEFT JOIN LATERAL (
                 SELECT lat, lng, velocidade, motorista, received_at
                 FROM wikidados.posicoes_webhook
@@ -278,20 +280,44 @@ class PostgresVoucherRepository:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(sql, (voucher_token,))
-                return cur.fetchone()
+                row = cur.fetchone()
+                if not row:
+                    return None
+                end_bound = row.get("delivered_at") or datetime.now(timezone.utc)
+                cur.execute(
+                    """
+                    SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at
+                    FROM wikidados.posicoes_snapshot
+                    WHERE ativo_wikidados_id = %s
+                      AND captured_at >= %s
+                      AND captured_at <= %s
+                    ORDER BY captured_at ASC
+                    LIMIT 400
+                    """,
+                    (row["ativo_wikidados_id"], row["created_at"], end_bound),
+                )
+                route_points = cur.fetchall()
+                if not row.get("ultima_lat") and route_points:
+                    last_pt = route_points[-1]
+                    row["ultima_lat"] = last_pt["lat"]
+                    row["ultima_lng"] = last_pt["lng"]
+                    row["ultima_velocidade"] = last_pt["velocidade"]
+                    row["ultima_posicao_em"] = last_pt["captured_at"]
+                row["route_points"] = route_points
+                return row
 
     def list_vouchers(self, limit: int = 50) -> list[dict[str, Any]]:
         sql = """
             SELECT
-                e.voucher_token, e.descricao, e.data_execucao, e.status,
-                e.created_at, e.expires_at,
+                e.id AS voucher_uid, e.voucher_token, e.descricao, e.data_execucao, e.status,
+                e.produtor_ref, e.nucleo, e.auto_criado, e.created_at, e.expires_at, e.delivered_at,
                 a.placa AS ativo_placa,
                 co.nome AS origem_nome,
-                cd.nome AS destino_nome
+                COALESCE(cd.nome, CASE WHEN e.nucleo IS NOT NULL THEN 'N' || e.nucleo::text ELSE 'A definir' END) AS destino_nome
             FROM wikidados.entregas_voucher e
             JOIN wikidados.ativos a ON a.id = e.ativo_id
             JOIN wikidados.cercas co ON co.id = e.cerca_origem_id
-            JOIN wikidados.cercas cd ON cd.id = e.cerca_destino_id
+            LEFT JOIN wikidados.cercas cd ON cd.id = e.cerca_destino_id
             ORDER BY e.created_at DESC
             LIMIT %s
         """
@@ -299,6 +325,108 @@ class PostgresVoucherRepository:
             with conn.cursor() as cur:
                 cur.execute(sql, (limit,))
                 return cur.fetchall()
+
+    def create_auto_factory_voucher(
+        self,
+        *,
+        ativo_wikidados_id: str,
+        origem_cerca_wikidados_id: str,
+        ttl_hours: int = 24,
+    ) -> dict[str, Any] | None:
+        """Cria voucher automático (TTL max 24h) na saída da fábrica se não houver um ativo."""
+        ttl_clamped = min(24, max(1, ttl_hours))
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, placa FROM wikidados.ativos WHERE wikidados_id = %s", (ativo_wikidados_id,))
+                ativo = cur.fetchone()
+                cur.execute("SELECT id, nome FROM wikidados.cercas WHERE wikidados_id = %s", (origem_cerca_wikidados_id,))
+                origem = cur.fetchone()
+                if not ativo or not origem:
+                    return None
+                cur.execute(
+                    """
+                    SELECT id FROM wikidados.entregas_voucher
+                    WHERE ativo_id = %s AND status IN ('aguardando', 'em_transito') AND expires_at > NOW()
+                    LIMIT 1
+                    """,
+                    (ativo["id"],),
+                )
+                if cur.fetchone():
+                    return None
+                voucher_id = str(uuid.uuid4())
+                token = secrets.token_urlsafe(16)
+                now = datetime.now(timezone.utc)
+                expires_at = now + timedelta(hours=ttl_clamped)
+                desc = f"AUTO-{now.date().isoformat()}-{ativo['placa'] or ativo_wikidados_id}-{token[:6]}"
+                cur.execute(
+                    """
+                    INSERT INTO wikidados.entregas_voucher (
+                        id, voucher_token, descricao, data_execucao, ativo_id,
+                        cerca_origem_id, cerca_destino_id, status, auto_criado, expires_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, NULL, 'em_transito', TRUE, %s)
+                    RETURNING id AS voucher_uid, voucher_token, status, expires_at
+                    """,
+                    (voucher_id, token, desc, now.date(), ativo["id"], origem["id"], expires_at),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def complete_active_voucher_on_factory_return(self, ativo_wikidados_id: str) -> int:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE wikidados.entregas_voucher e
+                    SET status = 'concluido', delivered_at = NOW()
+                    FROM wikidados.ativos a
+                    WHERE e.ativo_id = a.id
+                      AND a.wikidados_id = %s
+                      AND e.status = 'em_transito'
+                      AND e.created_at < NOW() - INTERVAL '10 minutes'
+                    """,
+                    (ativo_wikidados_id,),
+                )
+                cnt = cur.rowcount
+            conn.commit()
+        return cnt
+
+    def link_voucher_to_producer(
+        self,
+        *,
+        voucher_token: str,
+        produtor_ref: str | None = None,
+        nucleo: int | None = None,
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cerca_destino_id = None
+                if nucleo is not None:
+                    cur.execute(
+                        """
+                        SELECT id FROM wikidados.cercas
+                        WHERE UPPER(TRIM(nome)) = %s AND UPPER(categoria) LIKE '%%AVICULTURA%%'
+                        LIMIT 1
+                        """,
+                        (f"N{nucleo}",),
+                    )
+                    c_row = cur.fetchone()
+                    if c_row:
+                        cerca_destino_id = c_row["id"]
+                cur.execute(
+                    """
+                    UPDATE wikidados.entregas_voucher
+                    SET produtor_ref = COALESCE(%s, produtor_ref),
+                        nucleo = COALESCE(%s, nucleo),
+                        cerca_destino_id = COALESCE(%s, cerca_destino_id)
+                    WHERE voucher_token = %s
+                    RETURNING id AS voucher_uid, voucher_token, produtor_ref, nucleo, status
+                    """,
+                    (produtor_ref, nucleo, cerca_destino_id, voucher_token),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return row
 
     def list_ativos(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -882,17 +1010,33 @@ class PostgresVoucherRepository:
                 )
                 aves_brake = cur.fetchone()
 
-                # Pontos para Heatmap conforme o card selecionado
-                if metric in ("brake", "security"):
+                # Pontos para Heatmap / Pontos de Evento / Exportação KMZ & XLSX
+                if metric.startswith("cat:"):
+                    cat_name = metric[4:]
+                    cur.execute(
+                        """
+                        SELECT lat, lng, 0.9 AS weight, descricao AS label, placa, velocidade, occurred_at
+                        FROM wikidados.eventos_telemetria
+                        WHERE occurred_at BETWEEN %s AND %s
+                          AND lat IS NOT NULL AND lng IS NOT NULL
+                          AND categoria_evento = %s
+                          AND (%s = '' OR perfil_frota = %s)
+                        ORDER BY occurred_at DESC
+                        LIMIT 600
+                        """,
+                        (start_val, end_val, cat_name, perfil, perfil),
+                    )
+                elif metric in ("brake", "security"):
                     cats = ("frenagem_brusca",) if metric == "brake" else ("seguranca", "excesso_velocidade", "marcha_lenta")
                     cur.execute(
                         """
-                        SELECT lat, lng, 0.9 AS weight
+                        SELECT lat, lng, 0.9 AS weight, descricao AS label, placa, velocidade, occurred_at
                         FROM wikidados.eventos_telemetria
                         WHERE occurred_at BETWEEN %s AND %s
                           AND lat IS NOT NULL AND lng IS NOT NULL
                           AND categoria_evento = ANY(%s)
                           AND (%s = '' OR perfil_frota = %s)
+                        ORDER BY occurred_at DESC
                         LIMIT 600
                         """,
                         (start_val, end_val, list(cats), perfil, perfil),
@@ -901,7 +1045,9 @@ class PostgresVoucherRepository:
                     cur.execute(
                         """
                         SELECT s.lat, s.lng,
-                               CASE WHEN s.velocidade > 0 THEN LEAST(1.0, s.velocidade / 90.0) ELSE 0.3 END AS weight
+                               CASE WHEN s.velocidade > 0 THEN LEAST(1.0, s.velocidade / 90.0) ELSE 0.3 END AS weight,
+                               COALESCE(NULLIF(s.cerca_atual_nome, ''), 'Em rota') AS label,
+                               s.placa, s.velocidade, s.captured_at AS occurred_at
                         FROM wikidados.posicoes_snapshot s
                         LEFT JOIN wikidados.ativos a ON a.wikidados_id = s.ativo_wikidados_id
                         WHERE s.captured_at BETWEEN %s AND %s
@@ -914,13 +1060,26 @@ class PostgresVoucherRepository:
                 heat_rows = cur.fetchall()
 
         ev_map = {r["categoria_evento"]: int(r["qtd"]) for r in ev_rows}
+        map_points = [
+            {
+                "lat": float(r["lat"]),
+                "lng": float(r["lng"]),
+                "weight": float(r["weight"]),
+                "label": str(r.get("label") or ""),
+                "placa": str(r.get("placa") or ""),
+                "velocidade": float(r.get("velocidade") or 0.0),
+                "occurred_at": r["occurred_at"].isoformat() if r.get("occurred_at") else "",
+            }
+            for r in heat_rows
+        ]
         return {
             "velocidade_media_kmh": float(vel["vel_media"]) if vel else 0.0,
             "km_rodado_7d": float(km["km_total"]) if km else 0.0,
             "frenagem_brusca_aves_24h": int(aves_brake["qtd"]) if aves_brake else 0,
             "eventos_seguranca_24h": ev_map.get("seguranca", 0) + ev_map.get("excesso_velocidade", 0) + ev_map.get("marcha_lenta", 0),
             "eventos_por_categoria_24h": ev_map,
-            "heatmap_points": [[float(r["lat"]), float(r["lng"]), float(r["weight"])] for r in heat_rows],
+            "heatmap_points": [[p["lat"], p["lng"], p["weight"]] for p in map_points],
+            "map_points": map_points,
         }
 
     def prune_old_records(self) -> dict[str, int]:

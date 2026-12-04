@@ -121,6 +121,12 @@ class FakeCollectorRepo:
     def create_feed_delivery(self, **kwargs: Any) -> None:
         self.deliveries.append(kwargs)
 
+    def create_auto_factory_voucher(self, *, ativo_wikidados_id: str, origem_cerca_wikidados_id: str, ttl_hours: int = 24) -> dict[str, Any] | None:
+        return {"voucher_uid": "auto-uid-1", "voucher_token": "tok1"}
+
+    def complete_active_voucher_on_factory_return(self, ativo_wikidados_id: str) -> int:
+        return 1
+
     def insert_telemetry_events(self, events: list[dict[str, Any]]) -> int:
         return len(events)
 

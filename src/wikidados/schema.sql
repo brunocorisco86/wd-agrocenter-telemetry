@@ -40,13 +40,19 @@ CREATE TABLE IF NOT EXISTS wikidados.entregas_voucher (
     data_execucao DATE NOT NULL,
     ativo_id UUID NOT NULL REFERENCES wikidados.ativos(id),
     cerca_origem_id UUID NOT NULL REFERENCES wikidados.cercas(id),
-    cerca_destino_id UUID NOT NULL REFERENCES wikidados.cercas(id),
+    cerca_destino_id UUID REFERENCES wikidados.cercas(id),
     status TEXT NOT NULL DEFAULT 'aguardando',
     produtor_ref TEXT,
+    nucleo INTEGER,
+    auto_criado BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ NOT NULL,
     delivered_at TIMESTAMPTZ
 );
+
+ALTER TABLE wikidados.entregas_voucher ALTER COLUMN cerca_destino_id DROP NOT NULL;
+ALTER TABLE wikidados.entregas_voucher ADD COLUMN IF NOT EXISTS nucleo INTEGER;
+ALTER TABLE wikidados.entregas_voucher ADD COLUMN IF NOT EXISTS auto_criado BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS wikidados.posicoes_webhook (
     id BIGSERIAL PRIMARY KEY,

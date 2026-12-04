@@ -21,6 +21,7 @@ from .auth import create_session_token, has_min_role, hash_password, verify_pass
 from .client import WikiDadosClient, WikiDadosError
 from .collector import collect_once
 from .config import Settings, load_settings
+from .exporters import build_kmz, build_xlsx
 from .logging_config import configure_logging
 from .mdm import parse_mtech_csv, parse_mtech_xlsx
 from .web_pages import render_manifest, render_portal_html, render_pwa_html, render_sw_js
@@ -38,6 +39,7 @@ class VoucherRepoProtocol(Protocol):
     def create_entrega_voucher(self, **kwargs: Any) -> dict[str, Any]: ...
     def record_webhook_position(self, **kwargs: Any) -> bool: ...
     def get_voucher_by_token(self, voucher_token: str) -> dict[str, Any] | None: ...
+    def link_voucher_to_producer(self, *, voucher_token: str, produtor_ref: str | None = None, nucleo: int | None = None) -> dict[str, Any] | None: ...
     def list_vouchers(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def list_ativos(self) -> list[dict[str, Any]]: ...
     def list_cercas(self, categoria: str | None = None) -> list[dict[str, Any]]: ...
@@ -116,7 +118,12 @@ class CreateVoucherRequest(BaseModel):
     data_execucao: date
     observacao: str = ""
     produtor_ref: str | None = None
-    ttl_hours: int = Field(default=24, ge=1, le=72)
+    ttl_hours: int = Field(default=24, ge=1, le=24)
+
+
+class LinkVoucherRequest(BaseModel):
+    produtor_ref: str | None = None
+    nucleo: int | None = None
 
 
 class WikiDadosWebhookPayload(BaseModel):
@@ -382,6 +389,21 @@ def create_app(
         _require_role(request, "user")
         return db_repo.list_factory_queue()
 
+    def _resolve_kpi_window(preset: str, start: str, end: str) -> tuple[datetime, datetime]:
+        now = datetime.now(timezone.utc)
+        if start and end:
+            return (
+                datetime.fromisoformat(start).replace(tzinfo=timezone.utc),
+                datetime.fromisoformat(end).replace(hour=23, minute=59, second=59, tzinfo=timezone.utc),
+            )
+        if preset == "today":
+            return (now.replace(hour=0, minute=0, second=0, microsecond=0), now)
+        if preset == "7d":
+            return (now - timedelta(days=7), now)
+        if preset == "30d":
+            return (now - timedelta(days=30), now)
+        return (now - timedelta(hours=24), now)
+
     @app.get("/api/v1/kpis")
     def get_kpis(
         request: Request,
@@ -392,21 +414,50 @@ def create_app(
         metric: str = "speed",
     ) -> dict[str, Any]:
         _require_role(request, "user")
-        now = datetime.now(timezone.utc)
-        start_dt: datetime
-        end_dt: datetime = now
-        if start and end:
-            start_dt = datetime.fromisoformat(start).replace(tzinfo=timezone.utc)
-            end_dt = datetime.fromisoformat(end).replace(hour=23, minute=59, second=59, tzinfo=timezone.utc)
-        elif preset == "today":
-            start_dt = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        elif preset == "7d":
-            start_dt = now - timedelta(days=7)
-        elif preset == "30d":
-            start_dt = now - timedelta(days=30)
-        else:
-            start_dt = now - timedelta(hours=24)
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
         return db_repo.get_kpis_summary(start_dt=start_dt, end_dt=end_dt, perfil_frota=perfil_frota, metric=metric)
+
+    @app.get("/api/v1/kpis/export.kmz")
+    def export_kpis_kmz(
+        request: Request,
+        preset: str = "24h",
+        start: str = "",
+        end: str = "",
+        perfil_frota: str = "",
+        metric: str = "speed",
+    ) -> Response:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        data = db_repo.get_kpis_summary(start_dt=start_dt, end_dt=end_dt, perfil_frota=perfil_frota, metric=metric)
+        kmz_bytes = build_kmz(data.get("map_points", []), title=f"C.Vale KPIs ({metric})")
+        return Response(
+            content=kmz_bytes,
+            media_type="application/vnd.google-earth.kmz",
+            headers={"Content-Disposition": f"attachment; filename=kpis_{metric.replace(':', '_')}.kmz"},
+        )
+
+    @app.get("/api/v1/kpis/export.xlsx")
+    def export_kpis_xlsx(
+        request: Request,
+        preset: str = "24h",
+        start: str = "",
+        end: str = "",
+        perfil_frota: str = "",
+        metric: str = "speed",
+    ) -> Response:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        data = db_repo.get_kpis_summary(start_dt=start_dt, end_dt=end_dt, perfil_frota=perfil_frota, metric=metric)
+        rows = [
+            [p.get("placa", ""), p.get("label", ""), p.get("velocidade", 0), p.get("lat", ""), p.get("lng", ""), p.get("occurred_at", "")]
+            for p in data.get("map_points", [])
+        ]
+        xlsx_bytes = build_xlsx(["Placa", "Evento/Cerca", "Velocidade (km/h)", "Lat", "Lng", "Data/Hora"], rows, sheet_name="KPIs")
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=kpis_{metric.replace(':', '_')}.xlsx"},
+        )
 
     @app.get("/api/v1/map/geofences")
     def get_map_geofences(request: Request) -> list[dict[str, Any]]:
@@ -588,6 +639,18 @@ def create_app(
             "expires_at": expires_at.isoformat(),
         }
 
+    @app.patch("/api/v1/vouchers/{voucher_token}/vincular")
+    def link_voucher(voucher_token: str, body: LinkVoucherRequest, request: Request) -> dict[str, Any]:
+        _require_role(request, "supervisor")
+        updated = db_repo.link_voucher_to_producer(
+            voucher_token=voucher_token,
+            produtor_ref=body.produtor_ref,
+            nucleo=body.nucleo,
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Voucher não encontrado")
+        return updated
+
     # --- Webhook & Consulta Pública do Produtor (via voucher_token) ---
 
     @app.post("/webhooks/wikidados/{voucher_token}")
@@ -627,12 +690,19 @@ def create_app(
             }
 
         return {
+            "voucher_uid": str(voucher.get("id") or voucher.get("voucher_uid") or ""),
             "voucher_token": voucher["voucher_token"],
             "status": voucher["status"],
             "data_execucao": str(voucher["data_execucao"]),
             "origem": voucher.get("origem_nome"),
             "destino": voucher.get("destino_nome"),
+            "nucleo": voucher.get("nucleo"),
+            "produtor_ref": voucher.get("produtor_ref"),
             "ultima_posicao": ultima_posicao,
+            "route_points": [
+                {"lat": p["lat"], "lng": p["lng"], "velocidade": p.get("velocidade", 0.0)}
+                for p in (voucher.get("route_points") or [])
+            ],
             "expires_at": expires_at.isoformat() if isinstance(expires_at, datetime) else expires_at,
         }
 

@@ -101,6 +101,7 @@ class FakeVoucherRepo:
         token = kwargs["voucher_token"]
         record = {
             **kwargs,
+            "voucher_uid": "uid-1234-5678",
             "status": "aguardando",
             "origem_nome": "FABRICA RACAO PALOTINA",
             "destino_nome": "GRANJA TESTE 01",
@@ -108,6 +109,14 @@ class FakeVoucherRepo:
         }
         self.vouchers[token] = record
         return record
+
+    def link_voucher_to_producer(self, *, voucher_token: str, produtor_ref: str | None = None, nucleo: int | None = None) -> dict[str, Any] | None:
+        v = self.vouchers.get(voucher_token)
+        if not v:
+            return None
+        v["produtor_ref"] = produtor_ref
+        v["nucleo"] = nucleo
+        return {"voucher_uid": v["voucher_uid"], "voucher_token": voucher_token, "produtor_ref": produtor_ref, "nucleo": nucleo, "status": v["status"]}
 
     def record_webhook_position(self, **kwargs: Any) -> bool:
         token = kwargs["voucher_token"]
@@ -238,7 +247,8 @@ class FakeVoucherRepo:
         perfil_frota: str = "",
         metric: str = "speed",
     ) -> dict[str, Any]:
-        return {"velocidade_media_kmh": 48.2, "km_rodado_7d": 120.5, "frenagem_brusca_aves_24h": 0, "eventos_seguranca_24h": 2, "eventos_por_categoria_24h": {"excesso_velocidade": 2}, "heatmap_points": [[-24.28, -53.84, 0.8]]}
+        pts = [{"lat": -24.28, "lng": -53.84, "weight": 0.8, "label": metric, "placa": "ABC1D23", "velocidade": 48.0, "occurred_at": "2026-12-04T16:00:00"}]
+        return {"velocidade_media_kmh": 48.2, "km_rodado_7d": 120.5, "frenagem_brusca_aves_24h": 0, "eventos_seguranca_24h": 2, "eventos_por_categoria_24h": {"excesso_velocidade": 2}, "heatmap_points": [[-24.28, -53.84, 0.8]], "map_points": pts}
 
 
 def _make_client() -> tuple[TestClient, FakeWikiDadosClient, FakeVoucherRepo]:
@@ -321,7 +331,10 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.patch("/api/v1/trips/trip-1/exception", json={"excecao_tipo": "pernoite_casa"}).json()["excecao_tipo"] == "pernoite_casa"
     assert client.get("/api/v1/feed-deliveries").json()[0]["permanencia_min"] == 14.0
     assert client.get("/api/v1/poi-visits").json()[0]["cerca_nome"] == "POSTO C.VALE"
-    assert client.get("/api/v1/kpis?preset=7d&perfil_frota=racao_frango&metric=brake").json()["heatmap_points"] == [[-24.28, -53.84, 0.8]]
+    assert client.get("/api/v1/kpis?preset=7d&perfil_frota=racao_frango&metric=cat:excesso_velocidade").json()["heatmap_points"] == [[-24.28, -53.84, 0.8]]
+    assert client.get("/api/v1/kpis/export.kmz?preset=24h&metric=speed").status_code == 200
+    assert client.get("/api/v1/kpis/export.xlsx?preset=24h&metric=speed").status_code == 200
+    assert client.patch(f"/api/v1/vouchers/{token}/vincular", json={"nucleo": 101, "produtor_ref": "Produtor Teste"}).json()["nucleo"] == 101
     assert client.get("/api/v1/map/geofences").json()[0]["nome"] == "EXPEDICAO FABRICA 2"
     assert len(client.get("/api/v1/ativos/ativo-1/route").json()) == 1
     assert client.get("/api/v1/factory-queue").json()["em_fila"][0]["cerca_nome"] == "EXPEDICAO FABRICA 2"
