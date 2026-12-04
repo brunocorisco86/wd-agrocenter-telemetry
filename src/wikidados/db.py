@@ -584,6 +584,8 @@ class PostgresVoucherRepository:
         ]
         with self._connect() as conn:
             with conn.cursor() as cur:
+                nucleos = [int(g["nucleo"]) for g in granjas]
+                cur.execute("DELETE FROM wikidados.mdm_granjas WHERE NOT (nucleo = ANY(%s))", (nucleos,))
                 cur.executemany(sql, params)
             conn.commit()
         return len(params)
@@ -658,6 +660,8 @@ class PostgresVoucherRepository:
         ]
         with self._connect() as conn:
             with conn.cursor() as cur:
+                nucleos = [int(g["nucleo"]) for g in granjas]
+                cur.execute("DELETE FROM wikidados.mdm_granjas WHERE NOT (nucleo = ANY(%s))", (nucleos,))
                 cur.executemany(sql, params)
             conn.commit()
         return len(params)
@@ -817,20 +821,24 @@ class PostgresVoucherRepository:
         r_val = role.strip()
         sql = """
             SELECT
-                id, ativo_wikidados_id, placa, cerca_wikidados_id,
-                cerca_nome, cerca_categoria, cerca_role,
-                entered_at, exited_at, permanencia_min
-            FROM wikidados.eventos_cerca
-            WHERE entered_at BETWEEN %s AND %s
-              AND (%s = '' OR cerca_nome ILIKE %s)
-              AND (%s = '' OR placa ILIKE %s)
-              AND (%s = '' OR cerca_role = %s)
-            ORDER BY entered_at DESC
+                e.id, e.ativo_wikidados_id, e.placa, e.cerca_wikidados_id,
+                e.cerca_nome, e.cerca_categoria, e.cerca_role,
+                COALESCE(m.nome, '') AS associado_nome,
+                e.entered_at, e.exited_at, e.permanencia_min
+            FROM wikidados.eventos_cerca e
+            LEFT JOIN wikidados.mdm_granjas m
+                ON e.cerca_role = 'granja'
+               AND m.nucleo = NULLIF(regexp_replace(e.cerca_nome, '\\D', '', 'g'), '')::int
+            WHERE e.entered_at BETWEEN %s AND %s
+              AND (%s = '' OR e.cerca_nome ILIKE %s OR COALESCE(m.nome, '') ILIKE %s)
+              AND (%s = '' OR e.placa ILIKE %s)
+              AND (%s = '' OR e.cerca_role = %s)
+            ORDER BY e.entered_at DESC
             LIMIT %s
         """
         with self._connect() as conn:
             with conn.cursor() as cur:
-                cur.execute(sql, (start_dt, end_dt, q_like, q_like, p_like, p_like, r_val, r_val, limit))
+                cur.execute(sql, (start_dt, end_dt, q_like, q_like, q_like, p_like, p_like, r_val, r_val, limit))
                 return cur.fetchall()
 
     def get_open_trip(self, ativo_wikidados_id: str) -> dict[str, Any] | None:
@@ -1077,6 +1085,8 @@ class PostgresVoucherRepository:
         ]
         with self._connect() as conn:
             with conn.cursor() as cur:
+                nucleos = [int(g["nucleo"]) for g in granjas]
+                cur.execute("DELETE FROM wikidados.mdm_granjas WHERE NOT (nucleo = ANY(%s))", (nucleos,))
                 cur.executemany(sql, params)
             conn.commit()
         return len(params)
@@ -1098,15 +1108,22 @@ class PostgresVoucherRepository:
                 return cur.fetchall()
 
     def list_map_geofences(self) -> list[dict[str, Any]]:
+        """Retorna fábricas e somente granjas AVICULTURA que correspondem a núcleos ativos do MTech."""
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT wikidados_id, nome, categoria, geo_tipo, geo_json, lat_centro, lng_centro, raio_metros
-                    FROM wikidados.cercas
-                    WHERE UPPER(categoria) LIKE '%%FABRICA%%'
-                       OR UPPER(categoria) LIKE '%%AVICULTURA%%'
-                    ORDER BY categoria, nome
+                    SELECT
+                        c.wikidados_id, c.nome, c.categoria, c.geo_tipo, c.geo_json,
+                        c.lat_centro, c.lng_centro, c.raio_metros,
+                        COALESCE(m.nome, '') AS associado_nome
+                    FROM wikidados.cercas c
+                    LEFT JOIN wikidados.mdm_granjas m
+                        ON UPPER(c.categoria) LIKE '%%AVICULTURA%%'
+                       AND UPPER(TRIM(c.nome)) = 'N' || m.nucleo::text
+                    WHERE UPPER(c.categoria) LIKE '%%FABRICA%%'
+                       OR (UPPER(c.categoria) LIKE '%%AVICULTURA%%' AND m.nucleo IS NOT NULL)
+                    ORDER BY c.categoria, c.nome
                     """
                 )
                 return cur.fetchall()

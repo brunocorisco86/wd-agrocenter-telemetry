@@ -19,8 +19,15 @@ def _to_float(raw: str) -> float | None:
         return None
 
 
+def _is_active_row(norm: dict[str, str]) -> bool:
+    if "ativo" not in norm or norm["ativo"] == "":
+        return True
+    return norm["ativo"].strip().lower() in {"verdadeiro", "true", "1", "sim", "s"}
+
+
 def _aggregate_mtech_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
     """Aplica regras de negócio MTech:
+    - Considerar somente linhas onde Ativo = 'Verdadeiro'.
     - Desconsiderar aviários onde Número do Núcleo é vazio.
     - Fazenda = número do aviário; Nome Fazenda = proprietário; Área = área construída.
     - Agrupa 1:1 por Número do Núcleo (int).
@@ -28,6 +35,8 @@ def _aggregate_mtech_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
     grouped: dict[int, dict[str, Any]] = {}
     for row in rows:
         norm = {str(k).strip().lower(): (v or "").strip() for k, v in row.items() if k}
+        if not _is_active_row(norm):
+            continue
         nuc_raw = (
             norm.get("número do núcleo")
             or norm.get("numero do nucleo")

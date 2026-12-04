@@ -645,7 +645,7 @@ async function loadMapGeofences() {
   const fabs = mapGeofences.filter(g => (g.categoria || "").toUpperCase().includes("FABRICA"));
   const prods = mapGeofences.filter(g => (g.categoria || "").toUpperCase().includes("AVICULTURA"));
   document.getElementById("map-fabrica-sel").innerHTML = fabs.map(f => `<option value="${esc(f.wikidados_id)}">${esc(f.nome)}</option>`).join("");
-  document.getElementById("map-produtor-sel").innerHTML = prods.map(p => `<option value="${esc(p.wikidados_id)}">${esc(p.nome)}</option>`).join("");
+  document.getElementById("map-produtor-sel").innerHTML = prods.map(p => `<option value="${esc(p.wikidados_id)}">${esc(p.nome)}${p.associado_nome ? " • " + esc(p.associado_nome) : ""}</option>`).join("");
 }
 
 function focusMapGeofence(selectId) {
@@ -838,7 +838,7 @@ async function loadAuditVisits() {
   document.getElementById("list-audit").innerHTML = rows.map(r => {
     const ent = r.entered_at ? new Date(r.entered_at).toLocaleString("pt-BR") : "-";
     const sai = r.exited_at ? new Date(r.exited_at).toLocaleTimeString("pt-BR") : "Ainda no local";
-    return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(r.ativo_wikidados_id)}','${esc(r.placa)}')"><div><b>${esc(r.placa)}</b> • ${esc(r.cerca_nome)} <span class="badge">${esc(r.cerca_role || r.cerca_categoria)}</span><br><small style="color:#475569">Entrada: ${ent} &rarr; Saída: ${sai}</small></div><span class="badge badge-warn">${esc(r.permanencia_min ?? "ativo")} min</span></div>`;
+    return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(r.ativo_wikidados_id)}','${esc(r.placa)}')"><div><b>${esc(r.placa)}</b> • ${esc(r.cerca_nome)}${r.associado_nome ? " (" + esc(r.associado_nome) + ")" : ""} <span class="badge">${esc(r.cerca_role || r.cerca_categoria)}</span><br><small style="color:#475569">Entrada: ${ent} &rarr; Saída: ${sai}</small></div><span class="badge badge-warn">${esc(r.permanencia_min ?? "ativo")} min</span></div>`;
   }).join("") || "<small>Nenhuma entrada em geocerca encontrada para os filtros.</small>";
 }
 

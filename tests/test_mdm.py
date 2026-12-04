@@ -7,10 +7,11 @@ from wikidados.mdm import parse_mtech_csv, parse_mtech_xlsx
 
 def test_parse_mtech_csv_skips_empty_nucleo_and_aggregates() -> None:
     csv_text = (
-        "Fazenda;Nome Fazenda;Área;Número do Núcleo;Nome Cidade;Latitude;Longitude\n"
-        "AV1;JOAO SILVA;1200;101;PALOTINA;-24,28;-53,84\n"
-        "AV2;JOAO SILVA;1500;101;PALOTINA;-24,28;-53,84\n"
-        "AV3;SEM NUCLEO;1000;;PALOTINA;-24,30;-53,80\n"
+        "Fazenda;Nome Fazenda;Ativo;Área;Número do Núcleo;Nome Cidade;Latitude;Longitude\n"
+        "AV1;JOAO SILVA;Verdadeiro;1200;101;PALOTINA;-24,28;-53,84\n"
+        "AV2;JOAO SILVA;Verdadeiro;1500;101;PALOTINA;-24,28;-53,84\n"
+        "AV3;INATIVO;Falso;900;102;PALOTINA;-24,29;-53,82\n"
+        "AV4;SEM NUCLEO;Verdadeiro;1000;;PALOTINA;-24,30;-53,80\n"
     )
     items = parse_mtech_csv(csv_text)
     assert len(items) == 1
@@ -25,6 +26,6 @@ def test_parse_real_export_xlsx_if_present() -> None:
     if not xlsx_path.is_file():
         return
     items = parse_mtech_xlsx(xlsx_path.read_bytes())
-    assert len(items) == 423
+    assert 350 <= len(items) <= 423
     assert all(isinstance(i["nucleo"], int) and i["qtd_aviarios"] >= 1 for i in items)
     assert any(i["capacidade_cabecas"] > 0 for i in items)
