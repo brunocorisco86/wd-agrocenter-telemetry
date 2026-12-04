@@ -8,14 +8,16 @@ import zipfile
 from typing import Any
 
 
-def build_kmz(points: list[dict[str, Any]], title: str = "C.Vale Telemetria") -> bytes:
+def build_kmz(points: list[dict[str, Any]], title: str = "C.Vale Telemetria", as_line: bool = False) -> bytes:
     """Gera arquivo KMZ (KML compactado em ZIP) usando apenas stdlib."""
     placemarks: list[str] = []
+    line_coords: list[str] = []
     for idx, p in enumerate(points, start=1):
         lat = p.get("lat")
         lng = p.get("lng")
         if lat is None or lng is None:
             continue
+        line_coords.append(f"{lng},{lat},0")
         name = html.escape(str(p.get("placa") or f"Ponto {idx}"))
         desc = html.escape(
             f"{p.get('label') or ''} | Vel: {round(float(p.get('velocidade') or 0), 1)} km/h | {p.get('occurred_at') or ''}"
@@ -23,6 +25,12 @@ def build_kmz(points: list[dict[str, Any]], title: str = "C.Vale Telemetria") ->
         placemarks.append(
             f"<Placemark><name>{name}</name><description>{desc}</description>"
             f"<Point><coordinates>{lng},{lat},0</coordinates></Point></Placemark>"
+        )
+    if as_line and len(line_coords) >= 2:
+        placemarks.insert(
+            0,
+            f"<Placemark><name>{html.escape(title)} (Rota)</name>"
+            f"<LineString><tessellate>1</tessellate><coordinates>{' '.join(line_coords)}</coordinates></LineString></Placemark>",
         )
 
     kml = (

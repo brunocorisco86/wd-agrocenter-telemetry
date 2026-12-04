@@ -245,8 +245,10 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
       <div class="card">
         <h2>
           <span>Frota em Tempo Real (5 min)</span>
-          <span style="display:flex; gap:6px;">
+          <span style="display:flex; gap:6px; flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" type="button" onclick="toggleFocusPanel()">Focar &#9662;</button>
+            <a class="btn btn-cyan btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="__BASE_PATH__/api/v1/fleet/positions.kmz">KMZ</a>
+            <button class="btn btn-gold btn-sm" type="button" onclick="downloadFleetPng()">PNG</button>
             <button id="btn-collect-now" class="btn btn-cyan btn-sm" style="display:none;" onclick="collectNow()">Coletar</button>
           </span>
         </h2>
@@ -286,13 +288,30 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         <button class="seg-btn" onclick="switchDashSeg('trips', this)">Viagens</button>
         <button class="seg-btn" onclick="switchDashSeg('pois', this)">POIs</button>
       </div>
-      <div id="dash-seg-queue" class="grid grid-2">
-        <div class="card"><h2>Em Fila Agora (Entrada &amp; Permanência)</h2><div id="list-queue-open"></div></div>
-        <div class="card"><h2>Histórico de Saídas (Threshold Anti-Jitter)</h2><div id="list-queue-closed"></div></div>
+      <div id="dash-seg-queue">
+        <div class="chips" id="queue-filters" style="margin-bottom:8px;"></div>
+        <div class="grid grid-2">
+          <div class="card"><h2>Em Fila Agora (Agrupado por Fábrica)</h2><div id="list-queue-open"></div></div>
+          <div class="card"><h2>Histórico de Saídas (Threshold Anti-Jitter)</h2><div id="list-queue-closed"></div></div>
+        </div>
       </div>
-      <div id="dash-seg-deliveries" class="card" style="display:none;"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual e rota.</small><div id="list-deliveries"></div></div>
-      <div id="dash-seg-trips" class="card" style="display:none;"><h2>Viagens (Balança a Balança)</h2><div id="list-trips"></div></div>
-      <div id="dash-seg-pois" class="card" style="display:none;"><h2>Visitas a POI (Posto / Borracharia / Lavador)</h2><div id="list-pois"></div></div>
+      <div id="dash-seg-deliveries" class="card" style="display:none;"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual, rota, KMZ e PNG.</small><div id="list-deliveries"></div></div>
+      <div id="dash-seg-trips" class="card" style="display:none;"><h2>Viagens (Balança a Balança)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual, rota, KMZ e PNG.</small><div id="list-trips"></div></div>
+      <div id="dash-seg-pois" class="card" style="display:none;">
+        <h2>
+          <span>Visitas a POI (por Tipo de Estabelecimento)</span>
+          <span style="display:flex; gap:6px;">
+            <select id="poi-preset" onchange="loadPois()" style="min-height:34px; padding:4px 8px; width:auto;">
+              <option value="today">Hoje</option>
+              <option value="24h">24h</option>
+              <option value="7d" selected>7 dias</option>
+              <option value="30d">30 dias</option>
+            </select>
+            <button class="btn btn-gold btn-sm" type="button" onclick="exportPoisXlsx()">XLSX</button>
+          </span>
+        </h2>
+        <div id="list-pois"></div>
+      </div>
     </section>
 
     <!-- Modal Rota & Local do Veículo (Dashboards) -->
@@ -300,7 +319,11 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
       <div class="card" style="width:100%; max-width:760px; max-height:90dvh; overflow:auto;">
         <h2>
           <span id="route-modal-title">Local &amp; Rota Percorrida</span>
-          <button class="btn btn-gold btn-sm" type="button" onclick="closeRouteModal()">Fechar</button>
+          <span style="display:flex; gap:6px;">
+            <a id="route-kmz-link" class="btn btn-cyan btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="#">KMZ</a>
+            <button class="btn btn-primary btn-sm" type="button" onclick="downloadCurrentRoutePng()">PNG</button>
+            <button class="btn btn-gold btn-sm" type="button" onclick="closeRouteModal()">Fechar</button>
+          </span>
         </h2>
         <div id="route-map" style="width:100%; height:360px; border-radius:12px; border:1px solid #E2E8F0;"></div>
         <small id="route-modal-info" style="display:block; margin-top:8px; color:#475569;"></small>
@@ -468,7 +491,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 const BASE = "__BASE_PATH__";
 const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", peixe_vivo: "#0E7490", suinos: "#7C3AED", abatedouro: "#0F172A", outros: "#64748B" };
 let map, layerGroup, focusLayer, mdmMap, mdmLayer, routeMap, routeLayer, kpiMap, kpiHeatLayer, kpiPointsLayer;
-let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], activeProfile = "Todos", activeKpiMetric = "speed", kpiMapMode = "heat", lastKpiData = {}, CURRENT_USER = null;
+let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], queueData = { em_fila: [], historico_saidas: [] }, queueFilter = "Todas", lastRoutePts = [], lastRouteLabel = "rota", activeProfile = "Todos", activeKpiMetric = "speed", kpiMapMode = "heat", lastKpiData = {}, CURRENT_USER = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path, opts = {}) {
@@ -493,7 +516,7 @@ function switchDashSeg(seg, btnEl) {
   document.querySelectorAll("#tab-dashboards .seg-btn").forEach(b => b.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
   ["queue", "deliveries", "trips", "pois"].forEach(s => {
-    document.getElementById(`dash-seg-${s}`).style.display = s === seg ? (s === "queue" ? "grid" : "block") : "none";
+    document.getElementById(`dash-seg-${s}`).style.display = s === seg ? "block" : "none";
   });
 }
 
@@ -613,25 +636,103 @@ async function collectNow() {
   refreshAll();
 }
 
+function _renderCanvasPng(pts, title, asLine) {
+  const valid = pts.filter(p => p.lat != null && p.lng != null);
+  if (!valid.length) { alert("Sem pontos para exportar PNG."); return; }
+  const cvs = document.createElement("canvas");
+  cvs.width = 960; cvs.height = 600;
+  const ctx = cvs.getContext("2d");
+  ctx.fillStyle = "#F8FAFC"; ctx.fillRect(0, 0, cvs.width, cvs.height);
+  ctx.fillStyle = "#0047AB"; ctx.fillRect(0, 0, cvs.width, 46);
+  ctx.fillStyle = "#FFFFFF"; ctx.font = "bold 18px system-ui"; ctx.fillText(`C.Vale • ${title}`, 16, 30);
+
+  const lats = valid.map(p => p.lat), lngs = valid.map(p => p.lng);
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  const pad = 55, w = cvs.width - pad * 2, h = cvs.height - pad * 2 - 30;
+  const toX = lng => pad + ((lng - minLng) / ((maxLng - minLng) || 0.01)) * w;
+  const toY = lat => 56 + pad / 2 + (1 - (lat - minLat) / ((maxLat - minLat) || 0.01)) * h;
+
+  if (asLine && valid.length >= 2) {
+    ctx.strokeStyle = "#0047AB"; ctx.lineWidth = 4; ctx.beginPath();
+    valid.forEach((p, i) => i === 0 ? ctx.moveTo(toX(p.lng), toY(p.lat)) : ctx.lineTo(toX(p.lng), toY(p.lat)));
+    ctx.stroke();
+  }
+  valid.forEach((p, idx) => {
+    const isLast = asLine && idx === valid.length - 1;
+    ctx.fillStyle = isLast ? "#D4A017" : (asLine ? "#00A8E8" : (COLORS[p.perfil_frota] || "#0047AB"));
+    ctx.beginPath(); ctx.arc(toX(p.lng), toY(p.lat), isLast ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+    if (!asLine && p.placa) {
+      ctx.fillStyle = "#0F172A"; ctx.font = "11px system-ui"; ctx.fillText(p.placa, toX(p.lng) + 7, toY(p.lat) + 3);
+    }
+  });
+  const a = document.createElement("a");
+  a.href = cvs.toDataURL("image/png");
+  a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "_")}.png`;
+  a.click();
+}
+
+function downloadFleetPng() {
+  const filtered = fleetData.filter(v => activeProfile === "__granja__" ? v.cerca_atual_role === "granja" : (activeProfile === "Todos" || v.perfil_frota === activeProfile));
+  _renderCanvasPng(filtered, `Frota ${activeProfile}`, false);
+}
+
+function downloadCurrentRoutePng() { _renderCanvasPng(lastRoutePts, lastRouteLabel, true); }
+
+function renderQueueSections() {
+  const qOpen = queueData.em_fila || [];
+  const qClosed = queueData.historico_saidas || [];
+  const units = ["Todas", ...new Set([...qOpen, ...qClosed].map(x => x.cerca_nome).filter(Boolean))];
+  document.getElementById("queue-filters").innerHTML = units.map(u => `<button class="chip ${queueFilter === u ? "active" : ""}" onclick="queueFilter=${JSON.stringify(u)}; renderQueueSections();">${esc(u)}</button>`).join("");
+
+  const groupRender = (items, isOpen) => {
+    const filtered = queueFilter === "Todas" ? items : items.filter(x => x.cerca_nome === queueFilter);
+    if (!filtered.length) return "<small>Sem registros</small>";
+    const groups = {};
+    filtered.forEach(item => { (groups[item.cerca_nome || "Unidade"] ||= []).push(item); });
+    return Object.entries(groups).map(([fab, rows]) => `
+      <div style="margin-bottom:10px;">
+        <div style="font-weight:700; color:#0047AB; margin-bottom:4px;">${esc(fab)} <span class="badge">${rows.length}</span></div>
+        ${rows.map(q => {
+          const mins = Number((isOpen ? q.tempo_atual_min : q.permanencia_min) || 0);
+          const dt = isOpen ? `Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}` : `Saída: ${new Date(q.exited_at).toLocaleTimeString("pt-BR")}`;
+          return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b><br><small style="color:#475569">${dt}</small></div><span class="badge ${isOpen && mins >= 60 ? "badge-warn" : ""}">${esc(mins)} min</span></div>`;
+        }).join("")}
+      </div>`).join("");
+  };
+  document.getElementById("list-queue-open").innerHTML = groupRender(qOpen, true);
+  document.getElementById("list-queue-closed").innerHTML = groupRender(qClosed, false);
+}
+
+async function loadPois() {
+  const preset = document.getElementById("poi-preset").value;
+  const pois = await api(`/api/v1/poi-visits?preset=${encodeURIComponent(preset)}`).catch(() => []);
+  if (!pois.length) { document.getElementById("list-pois").innerHTML = "<small>Sem visitas a POI no período</small>"; return; }
+  const groups = {};
+  pois.forEach(p => { (groups[p.cerca_categoria || "OUTROS"] ||= []).push(p); });
+  document.getElementById("list-pois").innerHTML = Object.entries(groups).map(([cat, rows]) => `
+    <div style="margin-bottom:10px;">
+      <div style="font-weight:700; color:#0047AB; margin-bottom:4px;">${esc(cat)} <span class="badge badge-warn">${rows.length}</span></div>
+      ${rows.map(p => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(p.ativo_wikidados_id)}','${esc(p.placa)}')"><div><b>${esc(p.placa)}</b> • ${esc(p.cerca_nome)}</div><span class="badge">${esc(p.permanencia_min ?? "-")} min</span></div>`).join("")}
+    </div>`).join("");
+}
+
+function exportPoisXlsx() {
+  const preset = document.getElementById("poi-preset").value;
+  window.location.href = `${BASE}/api/v1/poi-visits/export.xlsx?preset=${encodeURIComponent(preset)}`;
+}
+
 async function loadDashboards() {
-  const [queue, deliv, trips, pois] = await Promise.all([
+  const [queue, deliv, trips] = await Promise.all([
     api("/api/v1/factory-queue"),
     api("/api/v1/feed-deliveries"),
     api("/api/v1/trips"),
-    api("/api/v1/poi-visits"),
   ].map(p => p.catch(() => ([]))));
-  const qOpen = (queue && queue.em_fila) || [];
-  const qClosed = (queue && queue.historico_saidas) || [];
-  document.getElementById("list-queue-open").innerHTML = qOpen.map(q => {
-    const mins = Number(q.tempo_atual_min || 0);
-    const cls = mins >= 60 ? "badge-warn" : "";
-    return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b> • ${esc(q.cerca_nome)}<br><small style="color:#475569">Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}</small></div><span class="badge ${cls}">${esc(mins)} min</span></div>`;
-  }).join("") || "<small>Nenhum veículo em fila no momento</small>";
-  document.getElementById("list-queue-closed").innerHTML = qClosed.map(q => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b> • ${esc(q.cerca_nome)}<br><small style="color:#475569">Saída: ${new Date(q.exited_at).toLocaleTimeString("pt-BR")}</small></div><span class="badge">${esc(q.permanencia_min || 0)} min</span></div>`).join("") || "<small>Sem saídas recentes</small>";
+  queueData = (queue && queue.em_fila) ? queue : { em_fila: [], historico_saidas: [] };
+  renderQueueSections();
   document.getElementById("list-deliveries").innerHTML = deliv.map(d => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(d.ativo_wikidados_id)}','${esc(d.placa)}')"><div><b>${esc(d.placa)}</b> • ${esc(d.granja_nome)}</div><span class="badge">${esc(d.permanencia_min)} min</span></div>`).join("") || "<small>Sem entregas registradas</small>";
   const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
   document.getElementById("list-trips").innerHTML = trips.map(t => `<div class="list-item"><div style="cursor:pointer;" onclick="openVehicleRoute('${esc(t.ativo_wikidados_id)}','${esc(t.placa)}')"><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(t.id)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(t.id)}','reparo')">Reparo</button></div>` : ""}</div>`).join("") || "<small>Sem viagens registradas</small>";
-  document.getElementById("list-pois").innerHTML = pois.map(p => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(p.ativo_wikidados_id)}','${esc(p.placa)}')"><div><b>${esc(p.placa)}</b> • ${esc(p.cerca_nome)}</div><span class="badge badge-warn">${esc(p.cerca_categoria)}</span></div>`).join("") || "<small>Sem visitas a POI</small>";
+  loadPois();
 }
 
 function closeRouteModal() { document.getElementById("route-modal").style.display = "none"; }
@@ -640,6 +741,8 @@ async function openVehicleRoute(ativoId, placa) {
   if (!ativoId) return;
   document.getElementById("route-modal").style.display = "flex";
   document.getElementById("route-modal-title").textContent = `Veículo ${placa} • Local & Rota (24h)`;
+  document.getElementById("route-kmz-link").href = `${BASE}/api/v1/ativos/${encodeURIComponent(ativoId)}/route.kmz?hours=24`;
+  lastRouteLabel = `rota_${placa}`;
   if (!routeMap) {
     routeMap = L.map("route-map").setView([-24.28, -53.84], 11);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(routeMap);
@@ -648,6 +751,7 @@ async function openVehicleRoute(ativoId, placa) {
   setTimeout(() => routeMap.invalidateSize(), 100);
   routeLayer.clearLayers();
   const pts = await api(`/api/v1/ativos/${encodeURIComponent(ativoId)}/route?hours=24`).catch(() => []);
+  lastRoutePts = pts;
   if (!pts.length) {
     document.getElementById("route-modal-info").textContent = "Sem pontos salvos nas últimas 24h para este veículo.";
     return;

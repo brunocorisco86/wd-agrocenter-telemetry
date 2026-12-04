@@ -763,15 +763,29 @@ class PostgresVoucherRepository:
                 historico_saidas = cur.fetchall()
         return {"em_fila": em_fila, "historico_saidas": historico_saidas}
 
-    def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_poi_visits(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
         with self._connect() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
-                    "FROM wikidados.eventos_cerca WHERE cerca_role = 'poi' "
-                    "ORDER BY entered_at DESC LIMIT %s",
-                    (limit,),
-                )
+                if start_dt and end_dt:
+                    cur.execute(
+                        "SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
+                        "FROM wikidados.eventos_cerca WHERE cerca_role = 'poi' "
+                        "AND entered_at BETWEEN %s AND %s "
+                        "ORDER BY cerca_categoria, entered_at DESC LIMIT %s",
+                        (start_dt, end_dt, limit),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
+                        "FROM wikidados.eventos_cerca WHERE cerca_role = 'poi' "
+                        "ORDER BY cerca_categoria, entered_at DESC LIMIT %s",
+                        (limit,),
+                    )
                 return cur.fetchall()
 
     def get_open_trip(self, ativo_wikidados_id: str) -> dict[str, Any] | None:

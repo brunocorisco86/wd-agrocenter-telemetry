@@ -57,7 +57,9 @@ class VoucherRepoProtocol(Protocol):
     def list_trips(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None: ...
     def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]: ...
-    def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def list_poi_visits(
+        self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]: ...
     def list_factory_queue(self, limit: int = 40) -> dict[str, list[dict[str, Any]]]: ...
     def get_ativo_route(self, ativo_wikidados_id: str, hours: int = 24, limit: int = 300) -> list[dict[str, Any]]: ...
     def list_map_geofences(self) -> list[dict[str, Any]]: ...
@@ -380,9 +382,77 @@ def create_app(
         return db_repo.list_feed_deliveries()
 
     @app.get("/api/v1/poi-visits")
-    def get_poi_visits(request: Request) -> list[dict[str, Any]]:
+    def get_poi_visits(request: Request, preset: str = "7d", start: str = "", end: str = "") -> list[dict[str, Any]]:
         _require_role(request, "user")
-        return db_repo.list_poi_visits()
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        return db_repo.list_poi_visits(start_dt=start_dt, end_dt=end_dt)
+
+    @app.get("/api/v1/poi-visits/export.xlsx")
+    def export_poi_visits_xlsx(request: Request, preset: str = "7d", start: str = "", end: str = "") -> Response:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        rows_db = db_repo.list_poi_visits(start_dt=start_dt, end_dt=end_dt, limit=500)
+        rows = [
+            [
+                r.get("cerca_categoria", ""),
+                r.get("cerca_nome", ""),
+                r.get("placa", ""),
+                r["entered_at"].isoformat() if r.get("entered_at") else "",
+                r["exited_at"].isoformat() if r.get("exited_at") else "",
+                r.get("permanencia_min", ""),
+            ]
+            for r in rows_db
+        ]
+        xlsx_bytes = build_xlsx(
+            ["Tipo Estabelecimento", "POI", "Placa", "Entrada", "Saída", "Permanência (min)"],
+            rows,
+            sheet_name="Visitas POI",
+        )
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=visitas_poi.xlsx"},
+        )
+
+    @app.get("/api/v1/fleet/positions.kmz")
+    def export_fleet_kmz(request: Request) -> Response:
+        _require_role(request, "user")
+        pts = [
+            {
+                "lat": p["lat"],
+                "lng": p["lng"],
+                "placa": p.get("placa", ""),
+                "label": f"{p.get('perfil_frota', '')} | {p.get('cerca_atual_nome') or 'Em rota'}",
+                "velocidade": p.get("velocidade", 0),
+                "occurred_at": p.get("data_hora_gps", ""),
+            }
+            for p in db_repo.get_latest_fleet_positions()
+        ]
+        return Response(
+            content=build_kmz(pts, title="C.Vale Frota Atual"),
+            media_type="application/vnd.google-earth.kmz",
+            headers={"Content-Disposition": "attachment; filename=frota_atual.kmz"},
+        )
+
+    @app.get("/api/v1/ativos/{wikidados_id}/route.kmz")
+    def export_ativo_route_kmz(wikidados_id: str, request: Request, hours: int = 24) -> Response:
+        _require_role(request, "user")
+        pts = [
+            {
+                "lat": p["lat"],
+                "lng": p["lng"],
+                "placa": wikidados_id,
+                "label": p.get("cerca_atual_nome") or "Em rota",
+                "velocidade": p.get("velocidade", 0),
+                "occurred_at": p.get("data_hora_gps", ""),
+            }
+            for p in db_repo.get_ativo_route(wikidados_id, hours=max(1, min(hours, 168)))
+        ]
+        return Response(
+            content=build_kmz(pts, title=f"Rota {wikidados_id}", as_line=True),
+            media_type="application/vnd.google-earth.kmz",
+            headers={"Content-Disposition": f"attachment; filename=rota_{wikidados_id[:8]}.kmz"},
+        )
 
     @app.get("/api/v1/factory-queue")
     def get_factory_queue(request: Request) -> dict[str, list[dict[str, Any]]]:
