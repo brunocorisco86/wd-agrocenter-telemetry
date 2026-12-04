@@ -81,6 +81,7 @@ Documentação oficial: `https://api-v2.wikidados.com.br/doc/`
 - `[Regra Negócio C.Vale 2026-12-04]` **Auditoria MDM Granjas (MTech ↔ WikiDados 1:1):** no MTech o núcleo é um número inteiro (ex.: `101`); na WikiDados a geocerca correspondente na categoria `AVICULTURA` segue o padrão `N<nucleo>` (ex.: `N101`).
 - `[Regra Negócio C.Vale 2026-12-04]` **Dataset MTech (`export.xlsx`):** desconsiderar aviários sem `Número do Núcleo`; `Fazenda` = número do aviário; `Nome Fazenda` = proprietário; `Área` = área construída; `Latitude`/`Longitude` fornecem localização para núcleos pendentes.
 - `[Empírico 2026-12-04]` **Atividades da Frota via `garagem` (`GET /ativo/resumo`):** `TRANSPORTE DE RAÇÃO GRANEL` (71), `TRANSPORTE DE FRANGO VIVO` (55), `TRANSPORTE DE PEIXE VIVO` (31), `TRANSPORTE DE SUÍNOS` (11), `APANHA DE AVES` (5), `DESCOMISSIONADO` (5).
+- `[Regra Negócio C.Vale 2026-12-04]` **Origem de Vouchers:** vouchers automáticos (TTL 24h) nascem **somente na saída de Fábrica ou Abatedouro** (usando `exit_ts` como `created_at` e ancorando a coordenada da cerca de origem como primeiro ponto da rota no PWA, mesmo com threshold anti-jitter).
 - `[Swagger]` `POST /viagem/via_api`: viagens já consolidadas pela WikiDados para os rastreadores no intervalo informado (base ideal para **SLA** e **conferência de visitas em granjas**).
 
 ---

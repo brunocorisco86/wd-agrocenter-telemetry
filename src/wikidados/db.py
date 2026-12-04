@@ -256,6 +256,8 @@ class PostgresVoucherRepository:
                 a.placa AS ativo_placa,
                 a.descricao AS ativo_descricao,
                 co.nome AS origem_nome,
+                co.lat_centro AS origem_lat,
+                co.lng_centro AS origem_lng,
                 COALESCE(cd.nome, CASE WHEN e.nucleo IS NOT NULL THEN 'N' || e.nucleo::text ELSE 'A definir' END) AS destino_nome,
                 cd.lat_centro AS destino_lat,
                 cd.lng_centro AS destino_lng,
@@ -284,6 +286,7 @@ class PostgresVoucherRepository:
                 if not row:
                     return None
                 end_bound = row.get("delivered_at") or datetime.now(timezone.utc)
+                start_bound = row["created_at"] - timedelta(minutes=15)
                 cur.execute(
                     """
                     SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at
@@ -294,9 +297,23 @@ class PostgresVoucherRepository:
                     ORDER BY captured_at ASC
                     LIMIT 400
                     """,
-                    (row["ativo_wikidados_id"], row["created_at"], end_bound),
+                    (row["ativo_wikidados_id"], start_bound, end_bound),
                 )
                 route_points = cur.fetchall()
+                if row.get("origem_lat") is not None and row.get("origem_lng") is not None:
+                    origin_pt = {
+                        "lat": row["origem_lat"],
+                        "lng": row["origem_lng"],
+                        "velocidade": 0.0,
+                        "cerca_atual_nome": row.get("origem_nome") or "Origem",
+                        "data_hora_gps": "",
+                        "captured_at": row["created_at"],
+                    }
+                    if not route_points or (
+                        abs(float(route_points[0]["lat"]) - float(row["origem_lat"])) > 0.002
+                        or abs(float(route_points[0]["lng"]) - float(row["origem_lng"])) > 0.002
+                    ):
+                        route_points.insert(0, origin_pt)
                 if not row.get("ultima_lat") and route_points:
                     last_pt = route_points[-1]
                     row["ultima_lat"] = last_pt["lat"]
@@ -331,9 +348,10 @@ class PostgresVoucherRepository:
         *,
         ativo_wikidados_id: str,
         origem_cerca_wikidados_id: str,
+        started_at: datetime | None = None,
         ttl_hours: int = 24,
     ) -> dict[str, Any] | None:
-        """Cria voucher automático (TTL max 24h) na saída da fábrica se não houver um ativo."""
+        """Cria voucher automático (TTL max 24h) na saída de fábrica/abatedouro se não houver um ativo."""
         ttl_clamped = min(24, max(1, ttl_hours))
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -355,18 +373,18 @@ class PostgresVoucherRepository:
                     return None
                 voucher_id = str(uuid.uuid4())
                 token = secrets.token_urlsafe(16)
-                now = datetime.now(timezone.utc)
+                now = started_at or datetime.now(timezone.utc)
                 expires_at = now + timedelta(hours=ttl_clamped)
                 desc = f"AUTO-{now.date().isoformat()}-{ativo['placa'] or ativo_wikidados_id}-{token[:6]}"
                 cur.execute(
                     """
                     INSERT INTO wikidados.entregas_voucher (
                         id, voucher_token, descricao, data_execucao, ativo_id,
-                        cerca_origem_id, cerca_destino_id, status, auto_criado, expires_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, NULL, 'em_transito', TRUE, %s)
+                        cerca_origem_id, cerca_destino_id, status, auto_criado, created_at, expires_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, NULL, 'em_transito', TRUE, %s, %s)
                     RETURNING id AS voucher_uid, voucher_token, status, expires_at
                     """,
-                    (voucher_id, token, desc, now.date(), ativo["id"], origem["id"], expires_at),
+                    (voucher_id, token, desc, now.date(), ativo["id"], origem["id"], now, expires_at),
                 )
                 row = cur.fetchone()
             conn.commit()

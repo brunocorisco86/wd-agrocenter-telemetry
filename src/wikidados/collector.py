@@ -30,7 +30,14 @@ class CollectorRepoProtocol(Protocol):
     def update_trip_progress(self, trip_id: str, km_delta: float, lat: float, lng: float, excecao_tipo: str = "", excecao_nota: str = "") -> None: ...
     def close_trip(self, trip_id: str, destino_cerca_id: str, destino_nome: str, ended_at: datetime, km_delta: float, tipo_viagem: str) -> None: ...
     def create_feed_delivery(self, **kwargs: Any) -> None: ...
-    def create_auto_factory_voucher(self, *, ativo_wikidados_id: str, origem_cerca_wikidados_id: str, ttl_hours: int = 24) -> dict[str, Any] | None: ...
+    def create_auto_factory_voucher(
+        self,
+        *,
+        ativo_wikidados_id: str,
+        origem_cerca_wikidados_id: str,
+        started_at: datetime | None = None,
+        ttl_hours: int = 24,
+    ) -> dict[str, Any] | None: ...
     def complete_active_voucher_on_factory_return(self, ativo_wikidados_id: str) -> int: ...
     def insert_telemetry_events(self, events: list[dict[str, Any]]) -> int: ...
     def prune_old_records(self) -> dict[str, int]: ...
@@ -218,15 +225,14 @@ class TelemetryProcessor:
                                 last_lat=lat_f,
                                 last_lng=lng_f,
                             )
-                        # Auto-voucher na saída da fábrica (TTL 24h) para veículos de ração
-                        if perfil.startswith("racao") and (
-                            open_ev.get("cerca_role") == "fabrica"
-                            or "FABRICA" in str(open_ev.get("cerca_nome") or "").upper()
-                            or "FABRICA" in str(open_ev.get("cerca_categoria") or "").upper()
-                        ):
+                        # Auto-voucher nasce SOMENTE na saída de Fábrica ou Abatedouro (TTL 24h)
+                        ev_name_cat = f"{open_ev.get('cerca_nome', '')} {open_ev.get('cerca_categoria', '')}".upper()
+                        is_origem_unidade = "FABRICA" in ev_name_cat or "FÁBRICA" in ev_name_cat or "ABATEDOURO" in ev_name_cat
+                        if is_origem_unidade and open_ev.get("cerca_role") in ("fabrica", "abatedouro", "balanca", "zona_interna"):
                             self._repo.create_auto_factory_voucher(
                                 ativo_wikidados_id=ativo_id,
                                 origem_cerca_wikidados_id=open_ev["cerca_wikidados_id"],
+                                started_at=exit_ts,
                                 ttl_hours=24,
                             )
                         open_ev = None
@@ -242,10 +248,9 @@ class TelemetryProcessor:
                     entered_at=now,
                 )
                 events_opened += 1
-                # Volta à fábrica encerra o voucher em andamento (mantendo visível até 24h)
-                if perfil.startswith("racao") and (
-                    cerca_role == "fabrica" or "FABRICA" in cerca_nome.upper() or "FABRICA" in cerca_cat.upper()
-                ):
+                # Volta à fábrica/abatedouro encerra o voucher em andamento (mantendo visível até 24h)
+                cur_name_cat = f"{cerca_nome} {cerca_cat}".upper()
+                if "FABRICA" in cur_name_cat or "FÁBRICA" in cur_name_cat or "ABATEDOURO" in cur_name_cat:
                     self._repo.complete_active_voucher_on_factory_return(ativo_id)
 
             # 2. Progresso e Fechamento de Viagem (somente na entrada de outra Balança)

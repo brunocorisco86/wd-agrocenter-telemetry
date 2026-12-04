@@ -55,6 +55,7 @@ class FakeCollectorRepo:
         self.open_trips: dict[str, dict[str, Any]] = {}
         self.closed_trips: list[dict[str, Any]] = []
         self.deliveries: list[dict[str, Any]] = []
+        self.auto_vouchers: list[dict[str, Any]] = []
         self._seq = 1
 
     def list_ativos_all(self) -> list[dict[str, Any]]:
@@ -121,7 +122,17 @@ class FakeCollectorRepo:
     def create_feed_delivery(self, **kwargs: Any) -> None:
         self.deliveries.append(kwargs)
 
-    def create_auto_factory_voucher(self, *, ativo_wikidados_id: str, origem_cerca_wikidados_id: str, ttl_hours: int = 24) -> dict[str, Any] | None:
+    def create_auto_factory_voucher(
+        self,
+        *,
+        ativo_wikidados_id: str,
+        origem_cerca_wikidados_id: str,
+        started_at: datetime | None = None,
+        ttl_hours: int = 24,
+    ) -> dict[str, Any] | None:
+        if any(v["ativo"] == ativo_wikidados_id for v in self.auto_vouchers):
+            return None
+        self.auto_vouchers.append({"ativo": ativo_wikidados_id, "origem": origem_cerca_wikidados_id, "started_at": started_at})
         return {"voucher_uid": "auto-uid-1", "voucher_token": "tok1"}
 
     def complete_active_voucher_on_factory_return(self, ativo_wikidados_id: str) -> int:
@@ -163,6 +174,10 @@ def test_balanca_trip_internal_zone_and_feed_delivery() -> None:
     proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.60, "longitude": -53.80, "velocidade": 5}}], now_utc=t0 + timedelta(minutes=45))
     assert len(repo.closed_trips) == 1
     assert repo.closed_trips[0]["km_rodado"] > 20.0
+    # Voucher automático nasceu apenas na saída da Fábrica/Abatedouro (nunca na saída da granja)
+    assert len(repo.auto_vouchers) == 1
+    assert repo.auto_vouchers[0]["origem"] == "c-bal1"
+    assert repo.auto_vouchers[0]["started_at"] == t0 + timedelta(minutes=15)
 
 
 def test_geofence_exit_threshold_resets_on_return() -> None:
