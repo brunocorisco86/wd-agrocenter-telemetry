@@ -7,6 +7,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [S
 ## [Unreleased]
 
 ### Added
+- **Fase 2 (MVP Backend Voucher + Webhook):**
+  - Schema SQL `sql/001_init_wikidados.sql` (`ativos`, `cercas`, `entregas_voucher`, `posicoes_webhook`, `eventos_sla`) e repositório `PostgresVoucherRepository` (`src/wikidados/db.py`, `psycopg` v3 SQL puro).
+  - API FastAPI enxuta (`src/wikidados/api.py`): `GET /health`, `POST /api/v1/sync`, `POST /api/v1/vouchers`, `POST /webhooks/wikidados/{voucher_token}` e `GET /api/v1/vouchers/{voucher_token}` (com `410 Gone` ao expirar).
+  - `WikiDadosClient.criar_entrega_sequenciada()` (`POST /entrega_sequenciada`).
+  - `Dockerfile` e `docker-compose.yml` configurados para `uvicorn` (1 worker, ≤ 128 MB RAM) na rede `hermes_mesh_network` (`hermes-db` + `hermes-caddy`).
+  - Testes automatizados do fluxo completo em `tests/test_api.py`.
+
+### Discovery (Fase 1)
 - Módulo `src/wikidados/discovery.py` e testes (`tests/test_discovery.py`) para sumarização agregada da frota e geocercas (sem persistência de PII) e cálculo de centroide para cercas poligonais.
 - Relatório executivo visual ELI5 em `docs/reports/2026-12-04-diagnostico-executivo-eli5.html` para apresentação à gerência.
 - Mapeamento empírico completo de categorias de cercas (`AVICULTURA`: 370, `FABRICAS DE RAÇÃO`: 8) e frota (`173/178` disponíveis com `seriais`) em `docs/REGRAS_NEGOCIO_ROTAS.md`.

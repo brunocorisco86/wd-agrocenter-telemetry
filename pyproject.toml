@@ -8,11 +8,16 @@ version = "0.1.0"
 description = "Integração minimalista (Ponytail) entre Agrocenter C.Vale e API v2 WikiDados para voucher de rastreio e telemetria."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "fastapi>=0.115,<0.120",
+    "uvicorn>=0.32",
+    "psycopg[binary]>=3.2",
+]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "httpx>=0.27",
 ]
 
 [tool.setuptools.packages.find]

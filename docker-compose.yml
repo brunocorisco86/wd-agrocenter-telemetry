@@ -13,10 +13,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=16m
-    # Na Fase 2, conectar à rede do container PostgreSQL já existente na VPS (sem subir outro banco):
-    # networks:
-    #   - postgres_shared
+    networks:
+      - hermes_mesh_network
 
-# networks:
-#   postgres_shared:
-#     external: true
+networks:
+  hermes_mesh_network:
+    external: true

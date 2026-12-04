@@ -32,13 +32,13 @@
 - [x] Atualizar `docs/REGRAS_NEGOCIO_ROTAS.md` aditivamente com contratos reais observados.
 - [x] Gerar relatório executivo/descritivo em **ELI5** (`docs/reports/2026-12-04-diagnostico-executivo-eli5.html`) para apresentação à gerência.
 
-### Fase 2 — MVP Voucher de Rastreio (Backend + Webhook + Postgres)
-- [ ] Criar migração SQL do schema `wikidados` (`ativos`, `cercas`, `entregas_voucher`, `posicoes_webhook`, `eventos_sla`).
-- [ ] Implementar sincronização leve sob demanda de `ativos` e `cercas` (com TTL de cache).
-- [ ] Implementar `POST /api/v1/vouchers` (valida origem/destino, gera `voucher_token`, chama `POST /entrega_sequenciada` com `endpointWebhook` público e devolve payload para Pub/Sub Agrocenter).
-- [ ] Implementar `POST /webhooks/wikidados/{voucher_token}` (valida token, persiste posição, atualiza status/SLA, responde `200 OK` sem 3xx).
-- [ ] Implementar `GET /api/v1/vouchers/{voucher_token}` (retorna última posição e status; retorna `410 Gone` quando expirado/entregue após janela de carência).
-- [ ] Deploy containerizado na VPS Hostinger com HTTPS público (domínio real, sem IP literal).
+### Fase 2 — MVP Voucher de Rastreio (Backend + Webhook + Postgres) — Código Pronto (Deploy Pendente de Domínio)
+- [x] Criar migração SQL do schema `wikidados` (`sql/001_init_wikidados.sql`: `ativos`, `cercas`, `entregas_voucher`, `posicoes_webhook`, `eventos_sla`).
+- [x] Implementar sincronização leve sob demanda de `ativos` e `cercas` (`POST /api/v1/sync`).
+- [x] Implementar `POST /api/v1/vouchers` (valida origem/destino/serial, gera `voucher_token`, chama `POST /entrega_sequenciada` com `endpointWebhook` público e devolve payload para Pub/Sub Agrocenter).
+- [x] Implementar `POST /webhooks/wikidados/{voucher_token}` (valida token, persiste posição, atualiza status/SLA, responde `200 OK` sem 3xx).
+- [x] Implementar `GET /api/v1/vouchers/{voucher_token}` (retorna última posição e status; retorna `410 Gone` quando expirado).
+- [ ] Deploy containerizado na VPS Hostinger (`hermes_mesh_network` + `hermes-db` + `hermes-caddy` com subdomínio HTTPS público).
 
 ### Fase 3 — PWA de Rastreio para o Produtor
 - [ ] Criar página leve `GET /r/{voucher_token}` em HTML/CSS/JS nativo + Leaflet (mapa da última posição + status do trecho).

@@ -12,10 +12,12 @@ RUN adduser -D -H -u 10001 appuser
 
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY sql ./sql
 
 RUN pip install --no-cache-dir .
 
 USER appuser
 
-# Fase 1: executa smoke test gentil; na Fase 2 trocar para uvicorn (1 worker)
-CMD ["python", "-m", "wikidados.probe"]
+EXPOSE 8000
+
+CMD ["uvicorn", "wikidados.api:get_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

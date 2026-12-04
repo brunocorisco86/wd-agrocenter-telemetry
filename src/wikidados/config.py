@@ -14,6 +14,8 @@ class Settings:
     api_secret: str
     timeout_seconds: float = 15.0
     log_level: str = "INFO"
+    database_url: str = ""
+    webhook_public_base_url: str = ""
 
 
 def _parse_env_file(path: Path) -> dict[str, str]:
@@ -48,10 +50,18 @@ def load_settings(env_path: str | Path = ".env") -> Settings:
             raise ValueError(f"Variável obrigatória ausente: {name}")
         return str(val).strip()
 
+    def get_optional(name: str, default: str = "") -> str:
+        val = os.environ.get(name)
+        if val is None:
+            val = file_vars.get(name, default)
+        return str(val).strip()
+
     return Settings(
         base_url=get("WIKIDADOS_BASE_URL", "https://api-v2.wikidados.com.br").rstrip("/"),
         api_key=get("WIKIDADOS_API_KEY"),
         api_secret=get("WIKIDADOS_API_SECRET"),
         timeout_seconds=float(get("WIKIDADOS_TIMEOUT_SECONDS", "15")),
         log_level=get("LOG_LEVEL", "INFO").upper(),
+        database_url=get_optional("DATABASE_URL"),
+        webhook_public_base_url=get_optional("WEBHOOK_PUBLIC_BASE_URL").rstrip("/"),
     )

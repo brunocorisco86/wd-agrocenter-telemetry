@@ -76,3 +76,8 @@ class WikiDadosClient:
 
     def obter_entrega_sequenciada(self, entrega_id: str) -> Any:
         return self.request("GET", f"/entrega_sequenciada/{entrega_id}")
+
+    # --- Rotas de escrita (Fase 2 - Voucher) ---
+
+    def criar_entrega_sequenciada(self, payload: dict[str, Any]) -> Any:
+        return self.request("POST", "/entrega_sequenciada", payload=payload)
