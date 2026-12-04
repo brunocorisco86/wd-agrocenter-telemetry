@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diagnóstico Executivo — Voucher de Rastreio Agrocenter &amp; WikiDados</title>
+  <style>
+    :root {
+      --bg: #f6f8f6;
+      --card: #ffffff;
+      --ink: #1b2a1f;
+      --muted: #5a6b5e;
+      --accent: #1d7a46;
+      --accent-soft: #e6f4ec;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --border: #dce5de;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      padding: 2rem 1rem 4rem;
+    }
+    main { max-width: 960px; margin: 0 auto; }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+      margin-bottom: 1.5rem;
+    }
+    .badge {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 0.8rem;
+      padding: 0.25rem 0.7rem;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    h1 { margin: 0.6rem 0 0.4rem; font-size: 1.85rem; }
+    .subtitle { color: var(--muted); margin: 0; font-size: 1.05rem; }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.4rem;
+      text-align: center;
+    }
+    .kpi .num { font-size: 2.5rem; font-weight: 800; color: var(--accent); line-height: 1.1; }
+    .kpi .lbl { font-weight: 700; margin-top: 0.4rem; }
+    .kpi .sub { color: var(--muted); font-size: 0.9rem; margin-top: 0.2rem; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .card h2 { margin-top: 0; font-size: 1.35rem; }
+    .visual {
+      background: #fafcfa;
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+      margin: 1rem 0;
+      text-align: center;
+    }
+    .visual svg { max-width: 100%; height: auto; }
+    .caption { color: var(--muted); font-size: 0.95rem; margin: 0.5rem 0 0; }
+
+    .callout {
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      background: var(--warn-soft);
+      color: #78350f;
+      font-weight: 600;
+    }
+    .callout.ok {
+      background: var(--accent-soft);
+      color: #14532d;
+    }
+    .bars { display: grid; gap: 0.7rem; margin-top: 1rem; }
+    .bar-row { display: grid; grid-template-columns: 180px 1fr 56px; gap: 0.75rem; align-items: center; font-size: 0.95rem; }
+    .bar-track { background: #e8efe9; border-radius: 999px; height: 14px; overflow: hidden; }
+    .bar-fill { background: var(--accent); height: 100%; border-radius: 999px; }
+    footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 2rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="badge">Relatório Executivo ELI5 • Fase 1</span>
+      <h1>Voucher de Rastreio Agrocenter + WikiDados</h1>
+      <p class="subtitle">Diagnóstico simples da API de rastreamento, da frota e das granjas mapeadas (04/12/2026).</p>
+    </header>
+
+    <!-- KPIs reais da API -->
+    <section class="grid-3" aria-label="Indicadores da operação">
+      <div class="kpi">
+        <div class="num">173</div>
+        <div class="lbl">Caminhões Prontos</div>
+        <div class="sub">de 178 cadastrados (5 descomissionados)</div>
+      </div>
+      <div class="kpi">
+        <div class="num">8</div>
+        <div class="lbl">Fábricas de Ração</div>
+        <div class="sub">cercas prontas como ponto de partida</div>
+      </div>
+      <div class="kpi">
+        <div class="num">370</div>
+        <div class="lbl">Granjas (Avicultura)</div>
+        <div class="sub">cercas prontas como destino (de 391 totais)</div>
+      </div>
+    </section>
+
+    <!-- Conceito 1: A resposta direta -->
+    <section class="card">
+      <h2>1. A WikiDados já gera o "Voucher de Rastreio"?</h2>
+      <div class="callout">
+        Resposta curta: Não diretamente — mas ela nos dá o "fio elétrico" (Webhook) para gerarmos o voucher com total controle.
+      </div>
+      <div class="visual">
+        <svg viewBox="0 0 760 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Analogia do porteiro digital">
+          <!-- Fábrica -->
+          <rect x="20" y="35" width="150" height="90" rx="14" fill="#e6f4ec" stroke="#1d7a46" stroke-width="2.5"/>
+          <text x="95" y="75" text-anchor="middle" font-size="16" font-weight="700" fill="#1b2a1f">Agrocenter</text>
+          <text x="95" y="98" text-anchor="middle" font-size="13" fill="#5a6b5e">Informa destino</text>
+
+          <!-- Seta 1 -->
+          <line x1="175" y1="80" x2="255" y2="80" stroke="#1d7a46" stroke-width="3"/>
+          <polygon points="255,73 270,80 255,87" fill="#1d7a46"/>
+
+          <!-- Nosso Serviço -->
+          <rect x="275" y="25" width="210" height="110" rx="14" fill="#ffffff" stroke="#1d7a46" stroke-width="3"/>
+          <text x="380" y="65" text-anchor="middle" font-size="16" font-weight="800" fill="#1d7a46">Nosso Serviço</text>
+          <text x="380" y="88" text-anchor="middle" font-size="13" fill="#1b2a1f">Cria o Voucher único</text>
+          <text x="380" y="108" text-anchor="middle" font-size="12" fill="#5a6b5e">Expira quando chegar</text>
+
+          <!-- Seta 2 -->
+          <line x1="490" y1="80" x2="570" y2="80" stroke="#1d7a46" stroke-width="3"/>
+          <polygon points="570,73 585,80 570,87" fill="#1d7a46"/>
+
+          <!-- Produtor -->
+          <rect x="590" y="35" width="150" height="90" rx="14" fill="#fef3c7" stroke="#b45309" stroke-width="2.5"/>
+          <text x="665" y="75" text-anchor="middle" font-size="16" font-weight="700" fill="#78350f">Produtor Rural</text>
+          <text x="665" y="98" text-anchor="middle" font-size="13" fill="#92400e">Recebe via Pub/Sub</text>
+        </svg>
+        <p class="caption">
+          <strong>Analogia:</strong> A WikiDados funciona como o <em>GPS do caminhão</em>; nosso serviço é a <em>bilheteria</em> que imprime o ingresso temporário (voucher) para o produtor acompanhar só aquela entrega.
+        </p>
+      </div>
+    </section>
+
+    <!-- Conceito 2: Push vs Polling -->
+    <section class="card">
+      <h2>2. Como funciona sem pesar no servidor nem na API?</h2>
+      <div class="visual">
+        <svg viewBox="0 0 760 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Webhook push em tempo real">
+          <rect x="30" y="30" width="190" height="85" rx="14" fill="#e6f4ec" stroke="#1d7a46" stroke-width="2.5"/>
+          <text x="125" y="68" text-anchor="middle" font-size="16" font-weight="700" fill="#1b2a1f">API WikiDados</text>
+          <text x="125" y="90" text-anchor="middle" font-size="13" fill="#5a6b5e">Rota: Entrega Sequenciada</text>
+
+          <line x1="225" y1="72" x2="495" y2="72" stroke="#1d7a46" stroke-width="3" stroke-dasharray="8 6"/>
+          <polygon points="495,65 510,72 495,79" fill="#1d7a46"/>
+          <text x="360" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#1d7a46">Campainha Automática (Webhook)</text>
+          <text x="360" y="96" text-anchor="middle" font-size="12" fill="#5a6b5e">Só envia posição enquanto o caminhão está em rota</text>
+
+          <rect x="515" y="30" width="215" height="85" rx="14" fill="#ffffff" stroke="#1d7a46" stroke-width="2.5"/>
+          <text x="622" y="68" text-anchor="middle" font-size="16" font-weight="700" fill="#1b2a1f">VPS Hostinger</text>
+          <text x="622" y="90" text-anchor="middle" font-size="13" fill="#5a6b5e">Leve (&le; 128 MB RAM)</text>
+        </svg>
+        <p class="caption">
+          Em vez de ficarmos perguntando "já chegou?" toda hora, a WikiDados toca a campainha do nosso servidor apenas quando o caminhão se move naquela entrega.
+        </p>
+      </div>
+    </section>
+
+    <!-- Conceito 3: Raio-X das Cercas -->
+    <section class="card">
+      <h2>3. Raio-X das 391 Geocercas já Cadastradas</h2>
+      <p class="caption" style="margin-top:0;">
+        Praticamente toda a malha de expedição já está desenhada na WikiDados (268 círculos + 123 polígonos):
+      </p>
+      <div class="bars">
+        <div class="bar-row">
+          <strong>Avicultura (Granjas)</strong>
+          <div class="bar-track"><div class="bar-fill" style="width: 94.6%;"></div></div>
+          <span>370</span>
+        </div>
+        <div class="bar-row">
+          <strong>Fábricas de Ração</strong>
+          <div class="bar-track"><div class="bar-fill" style="width: 8%;"></div></div>
+          <span>8</span>
+        </div>
+        <div class="bar-row">
+          <strong>Abatedouros</strong>
+          <div class="bar-track"><div class="bar-fill" style="width: 5%;"></div></div>
+          <span>5</span>
+        </div>
+        <div class="bar-row">
+          <strong>Outras Unidades/Apoio</strong>
+          <div class="bar-track"><div class="bar-fill" style="width: 8%;"></div></div>
+          <span>8</span>
+        </div>
+      </div>
+      <div class="callout ok" style="margin-top:1.25rem;">
+        Próximo passo (Fase 2): construir o emissor de vouchers + receptor de webhook na VPS Hostinger para rodar o primeiro piloto real de expedição.
+      </div>
+    </section>
+
+    <footer>
+      Gerado na Fase 1 (Discovery Controlado) • Dados agregados sem exposição de placas/PII (LGPD).
+    </footer>
+  </main>
+</body>
+</html>

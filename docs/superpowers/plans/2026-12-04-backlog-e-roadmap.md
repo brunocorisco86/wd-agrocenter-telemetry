@@ -26,11 +26,11 @@
 - [x] Criar base Docker (`Dockerfile`, `docker-compose.yml`) enxuta para VPS Hostinger.
 - [x] Executar `git init` local com commit inicial auditado (zero segredos).
 
-### Fase 1 — Discovery Controlado & Relatório Executivo ELI5
-- [ ] Validar em leitura controlada como obter `equipamentoSerial` de um ativo (verificar se `GET /ativo/{_id}` retorna serial ou se `GET /equipamento_ativo/por_ativo/{ativoId}` existe em produção).
-- [ ] Mapear categorias de cercas (`GET /cerca/lista`) que representam **Fábrica de Ração (origem)** e **Granjas (destinos)**.
-- [ ] Atualizar `docs/REGRAS_NEGOCIO_ROTAS.md` aditivamente com contratos reais observados.
-- [ ] Gerar relatório executivo/descritivo em **ELI5** (HTML visual com estatísticas básicas de frota/cercas) para apresentação à gerência.
+### Fase 1 — Discovery Controlado & Relatório Executivo ELI5 (Concluída)
+- [x] Validar em leitura controlada como obter `equipamentoSerial` de um ativo (`GET /ativo/resumo` já retorna `seriais` como lista de strings para os 173 veículos disponíveis, sem N+1).
+- [x] Mapear categorias de cercas (`GET /cerca/lista`): `FABRICAS DE RAÇÃO` (8 origens) e `AVICULTURA` (370 granjas destino), além de suporte a `circle` (268) e `polygon` (123) com cálculo de centroide.
+- [x] Atualizar `docs/REGRAS_NEGOCIO_ROTAS.md` aditivamente com contratos reais observados.
+- [x] Gerar relatório executivo/descritivo em **ELI5** (`docs/reports/2026-12-04-diagnostico-executivo-eli5.html`) para apresentação à gerência.
 
 ### Fase 2 — MVP Voucher de Rastreio (Backend + Webhook + Postgres)
 - [ ] Criar migração SQL do schema `wikidados` (`ativos`, `cercas`, `entregas_voucher`, `posicoes_webhook`, `eventos_sla`).

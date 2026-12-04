@@ -23,6 +23,8 @@ Documentação oficial: `https://api-v2.wikidados.com.br/doc/`
 
 - `[Swagger]` `GET /cerca/lista`: sem corpo e sem parâmetros; retorna cercas ativas da empresa (excluídas não aparecem) com categoria já resolvida.
 - `[Empírico 2026-12-04]` Smoke test retornou **391 cercas** (~1.76s). Chaves por item em `payload`: `_id`, `categoria`, `cor`, `createdAt`, `descricao`, `geoPosicao`, `idCategoria`, `observacao`, `updatedAt`.
+- `[Empírico 2026-12-04]` Distribuição de categorias observada: `AVICULTURA` (370 — granjas destino), `FABRICAS DE RAÇÃO` (8 — origens), `ABATEDOUROS` (5), `GRUPO PADRÃO` (3), `UNIDADES C.VALE` (2), `POSTOS DE COMBUSTIVEL` (1), `MANUTENCAO` (1), `LAVADORES` (1).
+- `[Empírico 2026-12-04]` Geometrias observadas: `circle` (268) e `polygon` (123). Como `POST /entrega_sequenciada` exige `posicao: { lat, lng }` (centro de 50 m), cercas do tipo `polygon` exigem cálculo de centroide na camada cliente.
 - `[Swagger]` Campos-chave:
   - `_id`: identificador da cerca (usado como `cercaId` em `/entrega_sequenciada`).
   - `idCategoria` / `categoria`: categoria da cerca (string vazia se não vinculada).
@@ -60,6 +62,7 @@ Documentação oficial: `https://api-v2.wikidados.com.br/doc/`
 
 - `[Swagger]` `GET /ativo/resumo`: lista enxuta com tipo e placa dos ativos da empresa (preferir esta rota para discovery e cache leve).
 - `[Empírico 2026-12-04]` Smoke test retornou **178 ativos** (~2.03s). **Descoberta importante:** cada item de `payload` já traz o campo `seriais` (`_id`, `categoria`, `descricao`, `fabricante`, `garagem`, `modelo`, `numeroFrota`, `placa`, `seriais`, `situacao`), eliminando a necessidade de chamadas N+1 por ativo para obter `equipamentoSerial`.
+- `[Empírico 2026-12-04]` Estrutura detalhada de `/ativo/resumo`: `categoria`, `modelo`, `fabricante`, `situacao` e `garagem` são objetos `{ _id, descricao }`; `seriais` é uma lista de strings (173 ativos `DISPONÍVEL` possuem seriais — todos com >1 serial — e 5 `DESCOMISSIONADO` sem serial).
 - `[Empírico 2026-12-04]` `GET /entrega_sequenciada` retornou `HTTP 200` (~0.68s) com `payload` vazio (`0` entregas), confirmando que o módulo está habilitado para a empresa.
 - `[Swagger]` `POST /ativo/posicao_atual`: retorna posição atual dos ativos informados, lida do equipamento principal.
 - `[Swagger]` Referência cruzada observada na doc de `POST /entrega_sequenciada`: cita `GET /equipamento_ativo/por_ativo/{ativoId}` para obter `serial` (validar empiricamente se `GET /ativo/{_id}` já devolve o serial do equipamento).
