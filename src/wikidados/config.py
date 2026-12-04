@@ -16,6 +16,8 @@ class Settings:
     log_level: str = "INFO"
     database_url: str = ""
     webhook_public_base_url: str = ""
+    auth_secret: str = ""
+    admin_bootstrap_password: str = ""
 
 
 def _parse_env_file(path: Path) -> dict[str, str]:
@@ -64,4 +66,6 @@ def load_settings(env_path: str | Path = ".env") -> Settings:
         log_level=get("LOG_LEVEL", "INFO").upper(),
         database_url=get_optional("DATABASE_URL"),
         webhook_public_base_url=get_optional("WEBHOOK_PUBLIC_BASE_URL").rstrip("/"),
+        auth_secret=get_optional("AUTH_SECRET"),
+        admin_bootstrap_password=get_optional("ADMIN_BOOTSTRAP_PASSWORD"),
     )

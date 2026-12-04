@@ -7,7 +7,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [S
 ## [Unreleased]
 
 ### Added
-- **Fase 2 (MVP Backend Voucher + Webhook):**
+- **Segurança & RBAC (3 níveis) + Fase 3 (PWA & Painel Agrocenter):**
+  - Autenticação stdlib (`src/wikidados/auth.py` com `hashlib.scrypt` + sessão `HMAC-SHA256` em cookie `HttpOnly`) e tabela `wikidados.usuarios`.
+  - Controle de permissão em 3 níveis: `user` (consulta entregas), `supervisor` (emite vouchers e sincroniza catálogos) e `admin` (gerencia usuários).
+  - PWA leve do produtor (`GET /r/{voucher_token}`, `/manifest.json`, `/sw.js`) com mapa Leaflet e atualização automática leve (15s quando visível).
+  - Painel web autenticado (`GET /`) com suporte a subpath via `X-Forwarded-Prefix` (`/telemetria` em `brunoconter.tech`).
+  - Testes automatizados de auth, RBAC e PWA (`tests/test_auth.py`, `tests/test_api.py`).
+
+### Fase 2 (MVP Backend Voucher + Webhook)
   - Schema SQL `sql/001_init_wikidados.sql` (`ativos`, `cercas`, `entregas_voucher`, `posicoes_webhook`, `eventos_sla`) e repositório `PostgresVoucherRepository` (`src/wikidados/db.py`, `psycopg` v3 SQL puro).
   - API FastAPI enxuta (`src/wikidados/api.py`): `GET /health`, `POST /api/v1/sync`, `POST /api/v1/vouchers`, `POST /webhooks/wikidados/{voucher_token}` e `GET /api/v1/vouchers/{voucher_token}` (com `410 Gone` ao expirar).
   - `WikiDadosClient.criar_entrega_sequenciada()` (`POST /entrega_sequenciada`).

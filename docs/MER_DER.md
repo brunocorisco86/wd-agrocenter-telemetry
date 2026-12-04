@@ -69,6 +69,15 @@ erDiagram
         timestamptz occurred_at
     }
 
+    USUARIOS {
+        uuid id PK
+        text username UK "Login unico"
+        text password_hash "scrypt salt:hash"
+        text role "user | supervisor | admin"
+        boolean ativo "Status do usuario"
+        timestamptz created_at
+    }
+
     ATIVOS ||--o{ ENTREGAS_VOUCHER : "executa"
     CERCAS ||--o{ ENTREGAS_VOUCHER : "origem"
     CERCAS ||--o{ ENTREGAS_VOUCHER : "destino"

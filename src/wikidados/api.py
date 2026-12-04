@@ -1,4 +1,4 @@
-"""API HTTP enxuta (FastAPI) para emissão de Vouchers de Rastreio e recepção de Webhooks."""
+"""API HTTP enxuta (FastAPI) para Vouchers, Webhooks, RBAC (3 níveis) e PWA."""
 
 from __future__ import annotations
 
@@ -6,16 +6,20 @@ import logging
 import secrets
 import time
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from .auth import create_session_token, has_min_role, hash_password, verify_password, verify_session_token
 from .client import WikiDadosClient, WikiDadosError
 from .config import Settings, load_settings
 from .logging_config import configure_logging
+from .web_pages import render_manifest, render_portal_html, render_pwa_html, render_sw_js
 
 logger = logging.getLogger("wikidados.api")
+SESSION_COOKIE = "wd_session"
 
 
 class VoucherRepoProtocol(Protocol):
@@ -27,6 +31,29 @@ class VoucherRepoProtocol(Protocol):
     def create_entrega_voucher(self, **kwargs: Any) -> dict[str, Any]: ...
     def record_webhook_position(self, **kwargs: Any) -> bool: ...
     def get_voucher_by_token(self, voucher_token: str) -> dict[str, Any] | None: ...
+    def list_vouchers(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def list_ativos(self) -> list[dict[str, Any]]: ...
+    def list_cercas(self, categoria: str | None = None) -> list[dict[str, Any]]: ...
+    def get_user_by_username(self, username: str) -> dict[str, Any] | None: ...
+    def create_user(self, *, username: str, password_hash: str, role: str) -> dict[str, Any]: ...
+    def list_users(self) -> list[dict[str, Any]]: ...
+    def update_user(self, *, user_id: str, role: str | None = None, ativo: bool | None = None) -> dict[str, Any] | None: ...
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class CreateUserRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=6, max_length=128)
+    role: Literal["user", "supervisor", "admin"] = "user"
+
+
+class UpdateUserRequest(BaseModel):
+    role: Literal["user", "supervisor", "admin"] | None = None
+    ativo: bool | None = None
 
 
 class CreateVoucherRequest(BaseModel):
@@ -87,6 +114,11 @@ def _build_entrega_payload(
     }
 
 
+def _base_path(request: Request) -> str:
+    prefix = request.headers.get("x-forwarded-prefix", "").strip()
+    return prefix.rstrip("/")
+
+
 def create_app(
     settings: Settings | None = None,
     client: WikiDadosClient | None = None,
@@ -95,23 +127,138 @@ def create_app(
     cfg = settings or load_settings()
     configure_logging(cfg.log_level)
     wd_client = client or WikiDadosClient(cfg)
+    auth_secret = cfg.auth_secret or secrets.token_urlsafe(32)
 
     if repo is None:  # pragma: no cover - inicialização real em produção
         from .db import PostgresVoucherRepository
 
         db_repo: VoucherRepoProtocol = PostgresVoucherRepository(cfg.database_url)
+        db_repo.init_schema()
+        if cfg.admin_bootstrap_password and not db_repo.get_user_by_username("admin"):
+            db_repo.create_user(
+                username="admin",
+                password_hash=hash_password(cfg.admin_bootstrap_password),
+                role="admin",
+            )
+            logger.info("admin_bootstrapped")
     else:
         db_repo = repo
 
-    app = FastAPI(title="WikiDados Agrocenter Voucher API", version="0.2.0")
+    app = FastAPI(title="WikiDados Agrocenter Voucher API", version="0.3.0")
+
+    def _current_user(request: Request) -> dict[str, Any]:
+        token = request.cookies.get(SESSION_COOKIE, "")
+        if not token:
+            auth_hdr = request.headers.get("authorization", "")
+            if auth_hdr.lower().startswith("bearer "):
+                token = auth_hdr[7:].strip()
+        payload = verify_session_token(token, auth_secret)
+        if not payload:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Autenticação necessária")
+        return payload
+
+    def _require_role(request: Request, min_role: Literal["user", "supervisor", "admin"]) -> dict[str, Any]:
+        user = _current_user(request)
+        if not has_min_role(user["role"], min_role):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Requer nível {min_role}")
+        return user
+
+    # --- Rotas Públicas & PWA (Fase 3) ---
 
     @app.get("/health")
     def health() -> dict[str, Any]:
         db_ok = db_repo.ping()
         return {"status": "ok" if db_ok else "degraded", "db": db_ok}
 
+    @app.get("/", response_class=HTMLResponse)
+    def portal_page(request: Request) -> HTMLResponse:
+        return HTMLResponse(render_portal_html(_base_path(request)))
+
+    @app.get("/r/{voucher_token}", response_class=HTMLResponse)
+    def pwa_tracking_page(voucher_token: str, request: Request) -> HTMLResponse:
+        return HTMLResponse(render_pwa_html(_base_path(request), voucher_token))
+
+    @app.get("/manifest.json")
+    def pwa_manifest(request: Request) -> JSONResponse:
+        return JSONResponse(render_manifest(_base_path(request)))
+
+    @app.get("/sw.js", response_class=PlainTextResponse)
+    def pwa_service_worker() -> PlainTextResponse:
+        return PlainTextResponse(render_sw_js(), media_type="application/javascript")
+
+    # --- Autenticação & Usuários (RBAC 3 níveis) ---
+
+    @app.post("/api/v1/auth/login")
+    def login(body: LoginRequest, response: Response) -> dict[str, Any]:
+        user = db_repo.get_user_by_username(body.username.strip())
+        if not user or not user.get("ativo", True) or not verify_password(body.password, user["password_hash"]):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuário ou senha inválidos")
+
+        token = create_session_token(
+            user_id=str(user["id"]),
+            username=user["username"],
+            role=user["role"],
+            secret=auth_secret,
+        )
+        response.set_cookie(
+            key=SESSION_COOKIE,
+            value=token,
+            httponly=True,
+            samesite="lax",
+            max_age=86400,
+        )
+        return {"username": user["username"], "role": user["role"]}
+
+    @app.post("/api/v1/auth/logout")
+    def logout(response: Response) -> dict[str, str]:
+        response.delete_cookie(SESSION_COOKIE)
+        return {"status": "logged_out"}
+
+    @app.get("/api/v1/auth/me")
+    def auth_me(request: Request) -> dict[str, Any]:
+        user = _current_user(request)
+        return {"username": user["usr"], "role": user["role"]}
+
+    @app.get("/api/v1/users")
+    def list_users(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "admin")
+        return db_repo.list_users()
+
+    @app.post("/api/v1/users", status_code=status.HTTP_201_CREATED)
+    def create_user(body: CreateUserRequest, request: Request) -> dict[str, Any]:
+        _require_role(request, "admin")
+        username = body.username.strip()
+        if db_repo.get_user_by_username(username):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Usuário já existe")
+        return db_repo.create_user(
+            username=username,
+            password_hash=hash_password(body.password),
+            role=body.role,
+        )
+
+    @app.patch("/api/v1/users/{user_id}")
+    def update_user(user_id: str, body: UpdateUserRequest, request: Request) -> dict[str, Any]:
+        _require_role(request, "admin")
+        updated = db_repo.update_user(user_id=user_id, role=body.role, ativo=body.ativo)
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
+        return updated
+
+    # --- Operação Protegida (user / supervisor) ---
+
+    @app.get("/api/v1/catalogs")
+    def get_catalogs(request: Request) -> dict[str, Any]:
+        _require_role(request, "user")
+        return {"ativos": db_repo.list_ativos(), "cercas": db_repo.list_cercas()}
+
+    @app.get("/api/v1/vouchers")
+    def list_vouchers(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.list_vouchers()
+
     @app.post("/api/v1/sync")
-    def sync_catalogs() -> dict[str, int]:
+    def sync_catalogs(request: Request) -> dict[str, int]:
+        _require_role(request, "supervisor")
         ativos_resp = wd_client.listar_ativos_resumo() or {}
         time.sleep(1.0)
         cercas_resp = wd_client.listar_cercas() or {}
@@ -125,7 +272,8 @@ def create_app(
         return {"ativos_sincronizados": ativos_count, "cercas_sincronizadas": cercas_count}
 
     @app.post("/api/v1/vouchers", status_code=status.HTTP_201_CREATED)
-    def create_voucher(body: CreateVoucherRequest) -> dict[str, Any]:
+    def create_voucher(body: CreateVoucherRequest, request: Request) -> dict[str, Any]:
+        _require_role(request, "supervisor")
         if not cfg.webhook_public_base_url:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -202,6 +350,8 @@ def create_app(
             "status": "aguardando",
             "expires_at": expires_at.isoformat(),
         }
+
+    # --- Webhook & Consulta Pública do Produtor (via voucher_token) ---
 
     @app.post("/webhooks/wikidados/{voucher_token}")
     def receive_webhook(voucher_token: str, payload: WikiDadosWebhookPayload) -> dict[str, str]:

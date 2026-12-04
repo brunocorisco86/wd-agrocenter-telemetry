@@ -68,3 +68,12 @@ CREATE INDEX IF NOT EXISTS idx_posicoes_webhook_entrega_recent
 
 CREATE INDEX IF NOT EXISTS idx_cercas_categoria_nome
     ON wikidados.cercas (categoria, nome);
+
+CREATE TABLE IF NOT EXISTS wikidados.usuarios (
+    id UUID PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('user', 'supervisor', 'admin')),
+    ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

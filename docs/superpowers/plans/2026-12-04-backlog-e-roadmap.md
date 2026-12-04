@@ -38,12 +38,17 @@
 - [x] Implementar `POST /api/v1/vouchers` (valida origem/destino/serial, gera `voucher_token`, chama `POST /entrega_sequenciada` com `endpointWebhook` público e devolve payload para Pub/Sub Agrocenter).
 - [x] Implementar `POST /webhooks/wikidados/{voucher_token}` (valida token, persiste posição, atualiza status/SLA, responde `200 OK` sem 3xx).
 - [x] Implementar `GET /api/v1/vouchers/{voucher_token}` (retorna última posição e status; retorna `410 Gone` quando expirado).
-- [ ] Deploy containerizado na VPS Hostinger (`hermes_mesh_network` + `hermes-db` + `hermes-caddy` com subdomínio HTTPS público).
+- [x] Deploy containerizado na VPS Hostinger (`hermes_mesh_network` + `hermes-db` + `hermes-caddy` sob `https://brunoconter.tech/telemetria`).
 
-### Fase 3 — PWA de Rastreio para o Produtor
-- [ ] Criar página leve `GET /r/{voucher_token}` em HTML/CSS/JS nativo + Leaflet (mapa da última posição + status do trecho).
-- [ ] Adicionar `manifest.json` e Service Worker mínimo (instalável como PWA no celular do produtor).
-- [ ] Tela simples para Expedição Agrocenter (ou integração direta via API/iframe na tela existente da Agrocenter).
+### Segurança & RBAC (3 Níveis) — Incorporado na Fase 2/3
+- [x] Autenticação enxuta (`hashlib.scrypt` + cookie `HttpOnly` assinado `HMAC-SHA256`, zero dependências externas).
+- [x] Tabela `wikidados.usuarios` com 3 níveis hierárquicos: `user` (consulta entregas), `supervisor` (emite vouchers e sincroniza catálogos) e `admin` (gerencia usuários e permissões).
+- [x] Rotas públicas estritamente isoladas: `/health`, `/webhooks/wikidados/{voucher_token}` e `/r/{voucher_token}` (PWA do produtor).
+
+### Fase 3 — PWA de Rastreio para o Produtor & Painel Agrocenter
+- [x] Criar página leve `GET /r/{voucher_token}` em HTML/CSS/JS nativo + Leaflet (mapa da última posição + status do trecho + polling leve 15s quando visível).
+- [x] Adicionar `manifest.json` e Service Worker mínimo (`/sw.js`) para instalação como PWA no celular do produtor.
+- [x] Criar painel web em `GET /` (Login + Expedição Agrocenter + Gestão de Usuários para `admin`), publicado como card em `brunoconter.tech/telemetria/`.
 
 ### Fase 4 — Evolução Operacional & Analítica (Backlog Futuro)
 - [ ] **Conferência de Visita em Granjas:** cruzar `GET /cerca/lista` + `POST /viagem/via_api` + `POST /eventos_personalizados/lista` para auditar permanência e entregas efetivas.

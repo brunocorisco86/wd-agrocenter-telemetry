@@ -260,3 +260,101 @@ class PostgresVoucherRepository:
             with conn.cursor() as cur:
                 cur.execute(sql, (voucher_token,))
                 return cur.fetchone()
+
+    def list_vouchers(self, limit: int = 50) -> list[dict[str, Any]]:
+        sql = """
+            SELECT
+                e.voucher_token, e.descricao, e.data_execucao, e.status,
+                e.created_at, e.expires_at,
+                a.placa AS ativo_placa,
+                co.nome AS origem_nome,
+                cd.nome AS destino_nome
+            FROM wikidados.entregas_voucher e
+            JOIN wikidados.ativos a ON a.id = e.ativo_id
+            JOIN wikidados.cercas co ON co.id = e.cerca_origem_id
+            JOIN wikidados.cercas cd ON cd.id = e.cerca_destino_id
+            ORDER BY e.created_at DESC
+            LIMIT %s
+        """
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (limit,))
+                return cur.fetchall()
+
+    def list_ativos(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT wikidados_id, placa, descricao, equipamento_serial "
+                    "FROM wikidados.ativos WHERE ativo = TRUE AND equipamento_serial <> '' "
+                    "ORDER BY placa, descricao"
+                )
+                return cur.fetchall()
+
+    def list_cercas(self, categoria: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                if categoria:
+                    cur.execute(
+                        "SELECT wikidados_id, nome, categoria FROM wikidados.cercas "
+                        "WHERE categoria = %s ORDER BY nome",
+                        (categoria,),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT wikidados_id, nome, categoria FROM wikidados.cercas ORDER BY categoria, nome"
+                    )
+                return cur.fetchall()
+
+    # --- Usuários & RBAC ---
+
+    def get_user_by_username(self, username: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM wikidados.usuarios WHERE username = %s", (username,))
+                return cur.fetchone()
+
+    def create_user(self, *, username: str, password_hash: str, role: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO wikidados.usuarios (id, username, password_hash, role, ativo)
+                    VALUES (%s, %s, %s, %s, TRUE)
+                    RETURNING id, username, role, ativo, created_at
+                    """,
+                    (str(uuid.uuid4()), username, password_hash, role),
+                )
+                created = cur.fetchone()
+            conn.commit()
+        assert created is not None
+        return created
+
+    def list_users(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, username, role, ativo, created_at FROM wikidados.usuarios ORDER BY username")
+                return cur.fetchall()
+
+    def update_user(self, *, user_id: str, role: str | None = None, ativo: bool | None = None) -> dict[str, Any] | None:
+        fields: list[str] = []
+        params: list[Any] = []
+        if role is not None:
+            fields.append("role = %s")
+            params.append(role)
+        if ativo is not None:
+            fields.append("ativo = %s")
+            params.append(ativo)
+        if not fields:
+            return None
+        params.append(user_id)
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE wikidados.usuarios SET {', '.join(fields)} WHERE id = %s "
+                    "RETURNING id, username, role, ativo, created_at",
+                    tuple(params),
+                )
+                updated = cur.fetchone()
+            conn.commit()
+        return updated

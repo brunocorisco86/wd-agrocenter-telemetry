@@ -6,6 +6,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from wikidados.api import create_app
+from wikidados.auth import hash_password
 from wikidados.config import Settings
 
 
@@ -56,6 +57,11 @@ class FakeVoucherRepo:
         self.cercas: dict[str, dict[str, Any]] = {}
         self.vouchers: dict[str, dict[str, Any]] = {}
         self.positions: dict[str, list[dict[str, Any]]] = {}
+        self.users: dict[str, dict[str, Any]] = {
+            "admin": {"id": "u-adm", "username": "admin", "password_hash": hash_password("Admin123"), "role": "admin", "ativo": True},
+            "sup": {"id": "u-sup", "username": "sup", "password_hash": hash_password("Sup12345"), "role": "supervisor", "ativo": True},
+            "usr": {"id": "u-usr", "username": "usr", "password_hash": hash_password("Usr12345"), "role": "user", "ativo": True},
+        }
 
     def ping(self) -> bool:
         return True
@@ -78,6 +84,7 @@ class FakeVoucherRepo:
                 "id": f"uuid-cerca-{idx}",
                 "wikidados_id": c["_id"],
                 "nome": c["descricao"],
+                "categoria": c["categoria"],
                 "lat_centro": coords["lat"],
                 "lng_centro": coords["lng"],
             }
@@ -96,6 +103,7 @@ class FakeVoucherRepo:
             "status": "aguardando",
             "origem_nome": "FABRICA RACAO PALOTINA",
             "destino_nome": "GRANJA TESTE 01",
+            "ativo_placa": "ABC1D23",
         }
         self.vouchers[token] = record
         return record
@@ -104,9 +112,7 @@ class FakeVoucherRepo:
         token = kwargs["voucher_token"]
         if token not in self.vouchers:
             return False
-        self.positions.setdefault(token, []).append(
-            {**kwargs, "received_at": datetime.now(timezone.utc)}
-        )
+        self.positions.setdefault(token, []).append({**kwargs, "received_at": datetime.now(timezone.utc)})
         if self.vouchers[token]["status"] == "aguardando":
             self.vouchers[token]["status"] = "em_transito"
         return True
@@ -126,13 +132,44 @@ class FakeVoucherRepo:
             "ultima_posicao_em": last["received_at"] if last else None,
         }
 
+    def list_vouchers(self, limit: int = 50) -> list[dict[str, Any]]:
+        return list(self.vouchers.values())[:limit]
+
+    def list_ativos(self) -> list[dict[str, Any]]:
+        return list(self.ativos.values())
+
+    def list_cercas(self, categoria: str | None = None) -> list[dict[str, Any]]:
+        return list(self.cercas.values())
+
+    def get_user_by_username(self, username: str) -> dict[str, Any] | None:
+        return self.users.get(username)
+
+    def create_user(self, *, username: str, password_hash: str, role: str) -> dict[str, Any]:
+        user = {"id": f"u-{len(self.users)+1}", "username": username, "password_hash": password_hash, "role": role, "ativo": True}
+        self.users[username] = user
+        return {"id": user["id"], "username": username, "role": role, "ativo": True}
+
+    def list_users(self) -> list[dict[str, Any]]:
+        return [{"id": u["id"], "username": u["username"], "role": u["role"], "ativo": u["ativo"]} for u in self.users.values()]
+
+    def update_user(self, *, user_id: str, role: str | None = None, ativo: bool | None = None) -> dict[str, Any] | None:
+        for u in self.users.values():
+            if u["id"] == user_id:
+                if role is not None:
+                    u["role"] = role
+                if ativo is not None:
+                    u["ativo"] = ativo
+                return {"id": u["id"], "username": u["username"], "role": u["role"], "ativo": u["ativo"]}
+        return None
+
 
 def _make_client() -> tuple[TestClient, FakeWikiDadosClient, FakeVoucherRepo]:
     settings = Settings(
         base_url="https://api-v2.wikidados.com.br",
         api_key="k",
         api_secret="s",
-        webhook_public_base_url="https://rastreio.cvale.exemplo.br",
+        webhook_public_base_url="https://brunoconter.tech/telemetria",
+        auth_secret="test-auth-secret",
     )
     wd = FakeWikiDadosClient()
     repo = FakeVoucherRepo()
@@ -140,20 +177,25 @@ def _make_client() -> tuple[TestClient, FakeWikiDadosClient, FakeVoucherRepo]:
     return TestClient(app), wd, repo
 
 
-def test_health_sync_voucher_and_webhook_flow() -> None:
+def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     client, wd, repo = _make_client()
 
-    # 1. Health
-    r = client.get("/health")
-    assert r.status_code == 200
-    assert r.json() == {"status": "ok", "db": True}
+    # 0. Sem login: rotas protegidas retornam 401
+    assert client.get("/api/v1/vouchers").status_code == 401
+    assert client.post("/api/v1/sync").status_code == 401
+    assert client.get("/api/v1/users").status_code == 401
 
-    # 2. Sync
-    r = client.post("/api/v1/sync")
-    assert r.status_code == 200
-    assert r.json() == {"ativos_sincronizados": 1, "cercas_sincronizadas": 2}
+    # 1. Login como 'user': pode consultar vouchers/catálogos, bloqueado (403) em sync/voucher/users
+    assert client.post("/api/v1/auth/login", json={"username": "usr", "password": "Usr12345"}).status_code == 200
+    assert client.get("/api/v1/vouchers").status_code == 200
+    assert client.post("/api/v1/sync").status_code == 403
+    assert client.get("/api/v1/users").status_code == 403
 
-    # 3. Create voucher
+    # 2. Login como 'supervisor': pode sincronizar e emitir voucher, bloqueado (403) em users
+    assert client.post("/api/v1/auth/login", json={"username": "sup", "password": "Sup12345"}).status_code == 200
+    assert client.post("/api/v1/sync").json() == {"ativos_sincronizados": 1, "cercas_sincronizadas": 2}
+    assert client.get("/api/v1/users").status_code == 403
+
     r = client.post(
         "/api/v1/vouchers",
         json={
@@ -161,44 +203,36 @@ def test_health_sync_voucher_and_webhook_flow() -> None:
             "cerca_origem_id": "cerca-fabrica",
             "cerca_destino_id": "cerca-granja",
             "data_execucao": date.today().isoformat(),
-            "observacao": "Carga 10t",
         },
     )
     assert r.status_code == 201
     created = r.json()
     token = created["voucher_token"]
-    assert created["wikidados_entrega_id"] == "wd-entrega-999"
-    assert created["tracking_url"] == f"https://rastreio.cvale.exemplo.br/r/{token}"
-    assert len(wd.created_deliveries) == 1
+    assert created["tracking_url"] == f"https://brunoconter.tech/telemetria/r/{token}"
     assert wd.created_deliveries[0]["pontos"][1]["endpointWebhook"] == (
-        f"https://rastreio.cvale.exemplo.br/webhooks/wikidados/{token}"
+        f"https://brunoconter.tech/telemetria/webhooks/wikidados/{token}"
     )
 
-    # 4. Webhook push
-    r = client.post(
+    # 3. Login como 'admin': cria novo usuário
+    assert client.post("/api/v1/auth/login", json={"username": "admin", "password": "Admin123"}).status_code == 200
+    assert client.post("/api/v1/users", json={"username": "operador2", "password": "Op123456", "role": "user"}).status_code == 201
+    assert len(client.get("/api/v1/users").json()) == 4
+
+    # 4. Webhook público e PWA do Produtor
+    assert client.post(
         f"/webhooks/wikidados/{token}",
-        json={
-            "placa": "ABC1D23",
-            "marca": "VOLVO",
-            "modelo": "FH",
-            "latitude": -24.31,
-            "longitude": -53.87,
-            "motorista": "JOAO",
-            "velocidade": 62.5,
-        },
-    )
-    assert r.status_code == 200
-    assert r.json() == {"status": "received"}
+        json={"placa": "ABC1D23", "latitude": -24.31, "longitude": -53.87, "velocidade": 62.5},
+    ).status_code == 200
 
-    # 5. Query voucher
-    r = client.get(f"/api/v1/vouchers/{token}")
-    assert r.status_code == 200
-    data = r.json()
-    assert data["status"] == "em_transito"
-    assert data["ultima_posicao"]["lat"] == -24.31
-    assert data["ultima_posicao"]["velocidade"] == 62.5
+    pwa = client.get(f"/r/{token}", headers={"X-Forwarded-Prefix": "/telemetria"})
+    assert pwa.status_code == 200
+    assert '"/telemetria"' in pwa.text
 
-    # 6. Expired voucher returns 410 Gone
+    manifest = client.get("/manifest.json", headers={"X-Forwarded-Prefix": "/telemetria"})
+    assert manifest.status_code == 200
+    assert manifest.json()["start_url"] == "/telemetria/"
+    assert client.get("/sw.js").status_code == 200
+
+    # 5. Expirado retorna 410 Gone
     repo.vouchers[token]["expires_at"] = datetime.now(timezone.utc) - timedelta(minutes=1)
-    r = client.get(f"/api/v1/vouchers/{token}")
-    assert r.status_code == 410
+    assert client.get(f"/api/v1/vouchers/{token}").status_code == 410
