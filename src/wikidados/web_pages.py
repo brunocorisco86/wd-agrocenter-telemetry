@@ -303,8 +303,53 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           <div class="card"><h2>Histórico de Saídas (Threshold Anti-Jitter)</h2><div id="list-queue-closed"></div></div>
         </div>
       </div>
-      <div id="dash-seg-deliveries" class="card" style="display:none;"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual, rota, KMZ e PNG.</small><div id="list-deliveries"></div></div>
-      <div id="dash-seg-trips" class="card" style="display:none;"><h2>Viagens (Balança a Balança)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual, rota, KMZ e PNG.</small><div id="list-trips"></div></div>
+      <div id="dash-seg-deliveries" class="card" style="display:none;">
+        <h2>
+          <span>Entregas de Ração (&ge;10 min em Granja)</span>
+          <span style="display:flex; gap:6px; flex-wrap:wrap;">
+            <select id="deliv-preset" onchange="loadDeliveries()" style="min-height:34px; padding:4px 8px; width:auto;">
+              <option value="today">Hoje</option>
+              <option value="24h">24h</option>
+              <option value="7d" selected>7 dias</option>
+              <option value="30d">30 dias</option>
+            </select>
+            <button class="btn btn-gold btn-sm" type="button" onclick="exportDeliveriesXlsx()">Planilha (.xlsx)</button>
+          </span>
+        </h2>
+        <div class="form-row" style="grid-template-columns: 1fr auto auto auto; align-items:center;">
+          <input id="deliv-uid-input" placeholder="Extrair entrega por UID (ex: 8+ chars)..." style="min-height:38px;">
+          <button class="btn btn-primary btn-sm" type="button" onclick="openByUid('delivery')">Mapa / PNG</button>
+          <button class="btn btn-cyan btn-sm" type="button" onclick="downloadUidFile('delivery','kmz')">KMZ</button>
+          <button class="btn btn-gold btn-sm" type="button" onclick="downloadUidFile('delivery','xlsx')">XLSX</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Associado</th><th>Núcleo</th><th>Permanência</th><th>Placa</th><th>Município / Área / Cap.</th><th>UID</th></tr></thead>
+            <tbody id="list-deliveries"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="dash-seg-trips" class="card" style="display:none;">
+        <h2>
+          <span>Viagens (Balança a Balança)</span>
+          <span style="display:flex; gap:6px; flex-wrap:wrap;">
+            <select id="trip-preset" onchange="loadTrips()" style="min-height:34px; padding:4px 8px; width:auto;">
+              <option value="today">Hoje</option>
+              <option value="24h">24h</option>
+              <option value="7d" selected>7 dias</option>
+              <option value="30d">30 dias</option>
+            </select>
+            <button class="btn btn-gold btn-sm" type="button" onclick="exportTripsXlsx()">Planilha (.xlsx)</button>
+          </span>
+        </h2>
+        <div class="form-row" style="grid-template-columns: 1fr auto auto auto; align-items:center;">
+          <input id="trip-uid-input" placeholder="Extrair viagem por UID (ex: 8+ chars)..." style="min-height:38px;">
+          <button class="btn btn-primary btn-sm" type="button" onclick="openByUid('trip')">Mapa / PNG</button>
+          <button class="btn btn-cyan btn-sm" type="button" onclick="downloadUidFile('trip','kmz')">KMZ</button>
+          <button class="btn btn-gold btn-sm" type="button" onclick="downloadUidFile('trip','xlsx')">XLSX</button>
+        </div>
+        <div id="list-trips"></div>
+      </div>
       <div id="dash-seg-pois" class="card" style="display:none;">
         <h2>
           <span>Visitas a POI (por Tipo de Estabelecimento)</span>
@@ -354,6 +399,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           <span id="route-modal-title">Local &amp; Rota Percorrida</span>
           <span style="display:flex; gap:6px;">
             <a id="route-kmz-link" class="btn btn-cyan btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="#">KMZ</a>
+            <a id="route-xlsx-link" class="btn btn-gold btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;display:none;" href="#">XLSX</a>
             <button class="btn btn-primary btn-sm" type="button" onclick="downloadCurrentRoutePng()">PNG</button>
             <button class="btn btn-gold btn-sm" type="button" onclick="closeRouteModal()">Fechar</button>
           </span>
@@ -800,17 +846,94 @@ function exportAuditXlsx() {
   window.location.href = `${BASE}/api/v1/audit/visits/export.xlsx?${_auditQs()}`;
 }
 
+async function loadDeliveries() {
+  const preset = document.getElementById("deliv-preset").value;
+  const deliv = await api(`/api/v1/feed-deliveries?preset=${encodeURIComponent(preset)}`).catch(() => []);
+  document.getElementById("list-deliveries").innerHTML = deliv.map(d => {
+    const uid = String(d.delivery_uid || d.id || "");
+    return `<tr style="cursor:pointer;" onclick="openRecordRoute('delivery','${esc(uid)}')">
+      <td><b>${esc(d.associado_nome || "-")}</b><br><small style="color:#475569">${esc(d.extensionista || "")}</small></td>
+      <td><span class="badge">N${esc(d.nucleo ?? "-")}</span></td>
+      <td><b>${esc(d.permanencia_min)} min</b><br><small style="color:#475569">${d.chegada_at ? new Date(d.chegada_at).toLocaleTimeString("pt-BR") : ""}</small></td>
+      <td>${esc(d.placa)}</td>
+      <td>${esc(d.municipio || "-")}<br><small style="color:#475569">${esc(Math.round(d.area_total || 0))} m² • ${esc(d.capacidade_cabecas || 0)} cab.</small></td>
+      <td><small>${esc(uid.slice(0, 8))}</small></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="6"><small>Sem entregas registradas no período</small></td></tr>`;
+}
+
+async function loadTrips() {
+  const preset = document.getElementById("trip-preset").value;
+  const trips = await api(`/api/v1/trips?preset=${encodeURIComponent(preset)}`).catch(() => []);
+  const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
+  document.getElementById("list-trips").innerHTML = trips.map(t => {
+    const uid = String(t.trip_uid || t.id || "");
+    return `<div class="list-item"><div style="cursor:pointer;" onclick="openRecordRoute('trip','${esc(uid)}')"><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) <span class="badge">${esc(uid.slice(0, 8))}</span> ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(uid)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(uid)}','reparo')">Reparo</button></div>` : ""}</div>`;
+  }).join("") || "<small>Sem viagens registradas no período</small>";
+}
+
+function exportDeliveriesXlsx() {
+  window.location.href = `${BASE}/api/v1/feed-deliveries/export.xlsx?preset=${encodeURIComponent(document.getElementById("deliv-preset").value)}`;
+}
+function exportTripsXlsx() {
+  window.location.href = `${BASE}/api/v1/trips/export.xlsx?preset=${encodeURIComponent(document.getElementById("trip-preset").value)}`;
+}
+function downloadUidFile(kind, fmt) {
+  const uid = document.getElementById(kind === "delivery" ? "deliv-uid-input" : "trip-uid-input").value.trim();
+  if (uid.length < 8) { alert("Informe pelo menos 8 caracteres do UID."); return; }
+  const ep = kind === "delivery" ? "feed-deliveries" : "trips";
+  window.location.href = `${BASE}/api/v1/${ep}/${encodeURIComponent(uid)}/export.${fmt}`;
+}
+function openByUid(kind) {
+  const uid = document.getElementById(kind === "delivery" ? "deliv-uid-input" : "trip-uid-input").value.trim();
+  if (uid.length < 8) { alert("Informe pelo menos 8 caracteres do UID."); return; }
+  openRecordRoute(kind, uid);
+}
+
+async function openRecordRoute(kind, uid) {
+  const ep = kind === "delivery" ? "feed-deliveries" : "trips";
+  const rec = await api(`/api/v1/${ep}/${encodeURIComponent(uid)}`).catch(() => null);
+  if (!rec) { alert("UID não encontrado."); return; }
+  document.getElementById("route-modal").style.display = "flex";
+  const title = kind === "delivery"
+    ? `${rec.associado_nome || ""} (N${rec.nucleo || "-"}) • ${rec.placa}`
+    : `Viagem ${rec.placa} (${String(uid).slice(0, 8)})`;
+  document.getElementById("route-modal-title").textContent = title;
+  document.getElementById("route-kmz-link").href = `${BASE}/api/v1/${ep}/${encodeURIComponent(uid)}/export.kmz`;
+  const xLink = document.getElementById("route-xlsx-link");
+  xLink.href = `${BASE}/api/v1/${ep}/${encodeURIComponent(uid)}/export.xlsx`;
+  xLink.style.display = "inline-flex";
+  lastRouteLabel = `${kind}_${String(uid).slice(0, 8)}`;
+  if (!routeMap) {
+    routeMap = L.map("route-map", { preferCanvas: true }).setView([-24.28, -53.84], 11);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM", crossOrigin: true }).addTo(routeMap);
+    routeLayer = L.layerGroup().addTo(routeMap);
+  }
+  setTimeout(() => routeMap.invalidateSize(), 100);
+  routeLayer.clearLayers();
+  const pts = rec.points || [];
+  lastRoutePts = pts;
+  if (!pts.length) {
+    document.getElementById("route-modal-info").textContent = `UID: ${uid} • Sem pontos de GPS salvos nessa janela.`;
+    return;
+  }
+  const line = L.polyline(pts.map(p => [p.lat, p.lng]), { color: "#0047AB", weight: 4 }).addTo(routeLayer);
+  const last = pts[pts.length - 1];
+  L.circleMarker([last.lat, last.lng], { radius: 9, color: "#FFF", weight: 2, fillColor: "#D4A017", fillOpacity: 1 })
+    .bindPopup(`<b>${esc(rec.placa)}</b><br>${Math.round(last.velocidade || 0)} km/h • ${esc(last.cerca_atual_nome || "Em rota")}`)
+    .addTo(routeLayer).openPopup();
+  routeMap.fitBounds(line.getBounds(), { padding: [25, 25] });
+  document.getElementById("route-modal-info").textContent = kind === "delivery"
+    ? `UID: ${rec.delivery_uid} • Permanência: ${rec.permanencia_min} min • ${rec.municipio || ""} • Extensionista: ${rec.extensionista || "-"}`
+    : `UID: ${rec.trip_uid} • Km: ${rec.km_rodado} • ${rec.origem_nome} → ${rec.destino_nome || "Em rota"}`;
+}
+
 async function loadDashboards() {
-  const [queue, deliv, trips] = await Promise.all([
-    api("/api/v1/factory-queue"),
-    api("/api/v1/feed-deliveries"),
-    api("/api/v1/trips"),
-  ].map(p => p.catch(() => ([]))));
+  const [queue] = await Promise.all([api("/api/v1/factory-queue")].map(p => p.catch(() => ({}))));
   queueData = (queue && queue.em_fila) ? queue : { em_fila: [], historico_saidas: [] };
   renderQueueSections();
-  document.getElementById("list-deliveries").innerHTML = deliv.map(d => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(d.ativo_wikidados_id)}','${esc(d.placa)}')"><div><b>${esc(d.placa)}</b> • ${esc(d.granja_nome)}</div><span class="badge">${esc(d.permanencia_min)} min</span></div>`).join("") || "<small>Sem entregas registradas</small>";
-  const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
-  document.getElementById("list-trips").innerHTML = trips.map(t => `<div class="list-item"><div style="cursor:pointer;" onclick="openVehicleRoute('${esc(t.ativo_wikidados_id)}','${esc(t.placa)}')"><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(t.id)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(t.id)}','reparo')">Reparo</button></div>` : ""}</div>`).join("") || "<small>Sem viagens registradas</small>";
+  loadDeliveries();
+  loadTrips();
   loadPois();
 }
 
@@ -821,6 +944,7 @@ async function openVehicleRoute(ativoId, placa) {
   document.getElementById("route-modal").style.display = "flex";
   document.getElementById("route-modal-title").textContent = `Veículo ${placa} • Local & Rota (24h)`;
   document.getElementById("route-kmz-link").href = `${BASE}/api/v1/ativos/${encodeURIComponent(ativoId)}/route.kmz?hours=24`;
+  document.getElementById("route-xlsx-link").style.display = "none";
   lastRouteLabel = `rota_${placa}`;
   if (!routeMap) {
     routeMap = L.map("route-map", { preferCanvas: true }).setView([-24.28, -53.84], 11);

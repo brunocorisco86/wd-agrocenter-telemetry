@@ -27,3 +27,4 @@ def test_parse_real_export_xlsx_if_present() -> None:
     items = parse_mtech_xlsx(xlsx_path.read_bytes())
     assert len(items) == 423
     assert all(isinstance(i["nucleo"], int) and i["qtd_aviarios"] >= 1 for i in items)
+    assert any(i["capacidade_cabecas"] > 0 for i in items)

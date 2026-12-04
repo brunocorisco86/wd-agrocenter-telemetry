@@ -55,9 +55,15 @@ class VoucherRepoProtocol(Protocol):
     def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int: ...
     def list_mdm_audit(self) -> list[dict[str, Any]]: ...
     def get_latest_fleet_positions(self) -> list[dict[str, Any]]: ...
-    def list_trips(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def list_trips(
+        self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]: ...
+    def get_trip_with_points(self, trip_uid: str) -> dict[str, Any] | None: ...
     def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None: ...
-    def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def list_feed_deliveries(
+        self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]: ...
+    def get_feed_delivery_with_points(self, delivery_uid: str) -> dict[str, Any] | None: ...
     def list_poi_visits(
         self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100
     ) -> list[dict[str, Any]]: ...
@@ -380,9 +386,102 @@ def create_app(
         return db_repo.get_latest_fleet_positions()
 
     @app.get("/api/v1/trips")
-    def get_trips(request: Request) -> list[dict[str, Any]]:
+    def get_trips(request: Request, preset: str = "7d", start: str = "", end: str = "") -> list[dict[str, Any]]:
         _require_role(request, "user")
-        return db_repo.list_trips()
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        return db_repo.list_trips(start_dt=start_dt, end_dt=end_dt)
+
+    @app.get("/api/v1/trips/export.xlsx")
+    def export_trips_xlsx(request: Request, preset: str = "7d", start: str = "", end: str = "") -> Response:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        rows_db = db_repo.list_trips(start_dt=start_dt, end_dt=end_dt, limit=500)
+        rows = [
+            [
+                str(r.get("trip_uid") or r.get("id") or ""),
+                r.get("placa", ""),
+                r.get("perfil_frota", ""),
+                r.get("tipo_viagem", ""),
+                r.get("origem_nome", ""),
+                r.get("destino_nome", ""),
+                r["started_at"].isoformat() if r.get("started_at") else "",
+                r["ended_at"].isoformat() if r.get("ended_at") else "",
+                r.get("km_rodado", 0),
+                r.get("status", ""),
+                r.get("excecao_tipo", ""),
+            ]
+            for r in rows_db
+        ]
+        xlsx_bytes = build_xlsx(
+            ["UID Viagem", "Placa", "Perfil", "Tipo", "Origem", "Destino", "Início", "Fim", "Km", "Status", "Exceção"],
+            rows,
+            sheet_name="Viagens",
+        )
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=viagens_cvale.xlsx"},
+        )
+
+    @app.get("/api/v1/trips/{trip_uid}")
+    def get_trip_detail(trip_uid: str, request: Request) -> dict[str, Any]:
+        _require_role(request, "user")
+        trip = db_repo.get_trip_with_points(trip_uid)
+        if not trip:
+            raise HTTPException(status_code=404, detail="Viagem não encontrada")
+        return trip
+
+    @app.get("/api/v1/trips/{trip_uid}/export.kmz")
+    def export_trip_kmz(trip_uid: str, request: Request) -> Response:
+        _require_role(request, "user")
+        trip = db_repo.get_trip_with_points(trip_uid)
+        if not trip:
+            raise HTTPException(status_code=404, detail="Viagem não encontrada")
+        pts = [
+            {
+                "lat": p["lat"],
+                "lng": p["lng"],
+                "placa": trip.get("placa", ""),
+                "label": p.get("cerca_atual_nome") or "Em rota",
+                "velocidade": p.get("velocidade", 0),
+                "occurred_at": p.get("data_hora_gps", ""),
+            }
+            for p in (trip.get("points") or [])
+        ]
+        return Response(
+            content=build_kmz(pts, title=f"Viagem {trip.get('placa', '')} ({trip_uid[:8]})", as_line=True),
+            media_type="application/vnd.google-earth.kmz",
+            headers={"Content-Disposition": f"attachment; filename=viagem_{trip_uid[:8]}.kmz"},
+        )
+
+    @app.get("/api/v1/trips/{trip_uid}/export.xlsx")
+    def export_trip_xlsx(trip_uid: str, request: Request) -> Response:
+        _require_role(request, "user")
+        trip = db_repo.get_trip_with_points(trip_uid)
+        if not trip:
+            raise HTTPException(status_code=404, detail="Viagem não encontrada")
+        rows = [
+            [
+                str(trip.get("trip_uid") or ""),
+                trip.get("placa", ""),
+                p.get("data_hora_gps", ""),
+                p.get("velocidade", 0),
+                p.get("cerca_atual_nome", ""),
+                p.get("lat", ""),
+                p.get("lng", ""),
+            ]
+            for p in (trip.get("points") or [])
+        ]
+        xlsx_bytes = build_xlsx(
+            ["UID Viagem", "Placa", "Data/Hora GPS", "Velocidade (km/h)", "Cerca", "Lat", "Lng"],
+            rows,
+            sheet_name="Rota Viagem",
+        )
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=viagem_{trip_uid[:8]}.xlsx"},
+        )
 
     @app.patch("/api/v1/trips/{trip_id}/exception")
     def update_trip_exception(trip_id: str, body: TripExceptionRequest, request: Request) -> dict[str, Any]:
@@ -393,9 +492,109 @@ def create_app(
         return updated
 
     @app.get("/api/v1/feed-deliveries")
-    def get_feed_deliveries(request: Request) -> list[dict[str, Any]]:
+    def get_feed_deliveries(request: Request, preset: str = "7d", start: str = "", end: str = "") -> list[dict[str, Any]]:
         _require_role(request, "user")
-        return db_repo.list_feed_deliveries()
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        return db_repo.list_feed_deliveries(start_dt=start_dt, end_dt=end_dt)
+
+    @app.get("/api/v1/feed-deliveries/export.xlsx")
+    def export_feed_deliveries_xlsx(request: Request, preset: str = "7d", start: str = "", end: str = "") -> Response:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        rows_db = db_repo.list_feed_deliveries(start_dt=start_dt, end_dt=end_dt, limit=500)
+        rows = [
+            [
+                str(r.get("delivery_uid") or r.get("id") or ""),
+                r.get("associado_nome", ""),
+                r.get("nucleo", ""),
+                r.get("municipio", ""),
+                r.get("qtd_aviarios", 0),
+                r.get("area_total", 0),
+                r.get("capacidade_cabecas", 0),
+                r.get("extensionista", ""),
+                r.get("placa", ""),
+                r.get("origem_nome", ""),
+                r.get("permanencia_min", 0),
+                r["chegada_at"].isoformat() if r.get("chegada_at") else "",
+                r["saida_at"].isoformat() if r.get("saida_at") else "",
+            ]
+            for r in rows_db
+        ]
+        xlsx_bytes = build_xlsx(
+            [
+                "UID Entrega", "Associado", "Núcleo", "Município", "Aviários", "Área (m²)",
+                "Capacidade", "Extensionista", "Placa", "Origem", "Permanência (min)", "Chegada", "Saída",
+            ],
+            rows,
+            sheet_name="Entregas Ração",
+        )
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=entregas_racao.xlsx"},
+        )
+
+    @app.get("/api/v1/feed-deliveries/{delivery_uid}")
+    def get_feed_delivery_detail(delivery_uid: str, request: Request) -> dict[str, Any]:
+        _require_role(request, "user")
+        item = db_repo.get_feed_delivery_with_points(delivery_uid)
+        if not item:
+            raise HTTPException(status_code=404, detail="Entrega não encontrada")
+        return item
+
+    @app.get("/api/v1/feed-deliveries/{delivery_uid}/export.kmz")
+    def export_feed_delivery_kmz(delivery_uid: str, request: Request) -> Response:
+        _require_role(request, "user")
+        item = db_repo.get_feed_delivery_with_points(delivery_uid)
+        if not item:
+            raise HTTPException(status_code=404, detail="Entrega não encontrada")
+        pts = [
+            {
+                "lat": p["lat"],
+                "lng": p["lng"],
+                "placa": item.get("placa", ""),
+                "label": p.get("cerca_atual_nome") or item.get("granja_nome", ""),
+                "velocidade": p.get("velocidade", 0),
+                "occurred_at": p.get("data_hora_gps", ""),
+            }
+            for p in (item.get("points") or [])
+        ]
+        return Response(
+            content=build_kmz(pts, title=f"Entrega {item.get('associado_nome', '')} N{item.get('nucleo', '')}", as_line=True),
+            media_type="application/vnd.google-earth.kmz",
+            headers={"Content-Disposition": f"attachment; filename=entrega_{delivery_uid[:8]}.kmz"},
+        )
+
+    @app.get("/api/v1/feed-deliveries/{delivery_uid}/export.xlsx")
+    def export_feed_delivery_xlsx(delivery_uid: str, request: Request) -> Response:
+        _require_role(request, "user")
+        item = db_repo.get_feed_delivery_with_points(delivery_uid)
+        if not item:
+            raise HTTPException(status_code=404, detail="Entrega não encontrada")
+        rows = [
+            [
+                str(item.get("delivery_uid") or ""),
+                item.get("associado_nome", ""),
+                item.get("nucleo", ""),
+                item.get("placa", ""),
+                p.get("data_hora_gps", ""),
+                p.get("velocidade", 0),
+                p.get("cerca_atual_nome", ""),
+                p.get("lat", ""),
+                p.get("lng", ""),
+            ]
+            for p in (item.get("points") or [])
+        ]
+        xlsx_bytes = build_xlsx(
+            ["UID Entrega", "Associado", "Núcleo", "Placa", "Data/Hora GPS", "Velocidade", "Cerca", "Lat", "Lng"],
+            rows,
+            sheet_name="Rota Entrega",
+        )
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename=entrega_{delivery_uid[:8]}.xlsx"},
+        )
 
     @app.get("/api/v1/poi-visits")
     def get_poi_visits(request: Request, preset: str = "7d", start: str = "", end: str = "") -> list[dict[str, Any]]:

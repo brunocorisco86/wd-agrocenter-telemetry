@@ -165,11 +165,14 @@ CREATE TABLE IF NOT EXISTS wikidados.entregas_racao (
     origem_nome TEXT NOT NULL DEFAULT '',
     granja_cerca_id TEXT NOT NULL,
     granja_nome TEXT NOT NULL DEFAULT '',
+    nucleo INTEGER,
     chegada_at TIMESTAMPTZ NOT NULL,
     saida_at TIMESTAMPTZ NOT NULL,
     permanencia_min DOUBLE PRECISION NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE wikidados.entregas_racao ADD COLUMN IF NOT EXISTS nucleo INTEGER;
 
 CREATE TABLE IF NOT EXISTS wikidados.eventos_telemetria (
     id BIGSERIAL PRIMARY KEY,
@@ -195,6 +198,11 @@ CREATE TABLE IF NOT EXISTS wikidados.mdm_granjas (
     municipio TEXT NOT NULL DEFAULT '',
     qtd_aviarios INTEGER NOT NULL DEFAULT 1,
     area_total DOUBLE PRECISION NOT NULL DEFAULT 0,
+    capacidade_cabecas INTEGER NOT NULL DEFAULT 0,
+    codigo_bp_associado TEXT NOT NULL DEFAULT '',
+    codigo_bp_propriedade TEXT NOT NULL DEFAULT '',
+    tipo_aviario TEXT NOT NULL DEFAULT '',
+    extensionista TEXT NOT NULL DEFAULT '',
     lat DOUBLE PRECISION,
     lng DOUBLE PRECISION,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -202,3 +210,8 @@ CREATE TABLE IF NOT EXISTS wikidados.mdm_granjas (
 
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS qtd_aviarios INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS area_total DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS capacidade_cabecas INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS codigo_bp_associado TEXT NOT NULL DEFAULT '';
+ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS codigo_bp_propriedade TEXT NOT NULL DEFAULT '';
+ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS tipo_aviario TEXT NOT NULL DEFAULT '';
+ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS extensionista TEXT NOT NULL DEFAULT '';

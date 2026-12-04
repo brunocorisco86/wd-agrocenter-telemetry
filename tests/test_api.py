@@ -219,14 +219,20 @@ class FakeVoucherRepo:
     def get_latest_fleet_positions(self) -> list[dict[str, Any]]:
         return [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "lat": -24.28, "lng": -53.84, "velocidade": 45.0, "perfil_frota": "racao_frango"}]
 
-    def list_trips(self, limit: int = 50) -> list[dict[str, Any]]:
-        return [{"id": "trip-1", "placa": "ABC1D23", "origem_nome": "BALANCA 1", "destino_nome": "BALANCA 2", "km_rodado": 22.5, "excecao_tipo": ""}]
+    def list_trips(self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        return [{"id": "11111111-1111-1111-1111-111111111111", "trip_uid": "11111111-1111-1111-1111-111111111111", "ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "origem_nome": "BALANCA 1", "destino_nome": "BALANCA 2", "km_rodado": 22.5, "excecao_tipo": ""}]
+
+    def get_trip_with_points(self, trip_uid: str) -> dict[str, Any] | None:
+        return {"trip_uid": "11111111-1111-1111-1111-111111111111", "placa": "ABC1D23", "origem_nome": "BALANCA 1", "destino_nome": "BALANCA 2", "km_rodado": 22.5, "points": [{"lat": -24.28, "lng": -53.84, "velocidade": 50.0, "cerca_atual_nome": "Em rota", "data_hora_gps": "04-12-2026 16:00:00"}]}
 
     def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None:
         return {"id": trip_id, "placa": "ABC1D23", "excecao_tipo": excecao_tipo, "excecao_nota": excecao_nota}
 
-    def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]:
-        return [{"id": "del-1", "placa": "ABC1D23", "granja_nome": "N101", "permanencia_min": 14.0}]
+    def list_feed_deliveries(self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        return [{"id": "22222222-2222-2222-2222-222222222222", "delivery_uid": "22222222-2222-2222-2222-222222222222", "ativo_wikidados_id": "ativo-1", "associado_nome": "JOAO ASSOCIADO", "nucleo": 101, "municipio": "PALOTINA", "qtd_aviarios": 2, "area_total": 2400.0, "capacidade_cabecas": 40000, "extensionista": "CARLOS", "placa": "ABC1D23", "granja_nome": "N101", "permanencia_min": 14.0}]
+
+    def get_feed_delivery_with_points(self, delivery_uid: str) -> dict[str, Any] | None:
+        return {"delivery_uid": "22222222-2222-2222-2222-222222222222", "associado_nome": "JOAO ASSOCIADO", "nucleo": 101, "municipio": "PALOTINA", "extensionista": "CARLOS", "placa": "ABC1D23", "granja_nome": "N101", "permanencia_min": 14.0, "points": [{"lat": -24.35, "lng": -53.90, "velocidade": 0.0, "cerca_atual_nome": "N101", "data_hora_gps": "04-12-2026 16:15:00"}]}
 
     def list_poi_visits(self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100) -> list[dict[str, Any]]:
         return [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "cerca_nome": "POSTO C.VALE", "cerca_categoria": "POSTOS DE COMBUSTIVEL", "permanencia_min": 12.0}]
@@ -349,6 +355,14 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.get("/api/v1/ativos/ativo-1/route.kmz").status_code == 200
     assert client.get("/api/v1/audit/visits?q=N101&role=granja").json()[0]["cerca_nome"] == "N101"
     assert client.get("/api/v1/audit/visits/export.xlsx?q=N101").status_code == 200
+    assert client.get("/api/v1/trips/export.xlsx").status_code == 200
+    assert client.get("/api/v1/trips/11111111").json()["km_rodado"] == 22.5
+    assert client.get("/api/v1/trips/11111111/export.kmz").status_code == 200
+    assert client.get("/api/v1/trips/11111111/export.xlsx").status_code == 200
+    assert client.get("/api/v1/feed-deliveries/export.xlsx").status_code == 200
+    assert client.get("/api/v1/feed-deliveries/22222222").json()["associado_nome"] == "JOAO ASSOCIADO"
+    assert client.get("/api/v1/feed-deliveries/22222222/export.kmz").status_code == 200
+    assert client.get("/api/v1/feed-deliveries/22222222/export.xlsx").status_code == 200
     assert client.patch("/api/v1/ativos/ativo-1", json={"perfil_frota": "racao_peixe", "base_cerca_id": "Fábrica 3"}).json()["perfil_frota"] == "racao_peixe"
 
     # 7. Bulk Garagem, Export/Import CSV e Auditoria MDM (1:1 nucleo <-> N+nucleo)

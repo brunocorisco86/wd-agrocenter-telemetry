@@ -42,6 +42,11 @@ def _aggregate_mtech_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
         nome = norm.get("nome fazenda") or norm.get("nome") or norm.get("granja") or ""
         municipio = norm.get("nome cidade") or norm.get("municipio") or norm.get("município") or norm.get("cidade") or ""
         area = _to_float(norm.get("área") or norm.get("area") or "0") or 0.0
+        cap = int(_to_float(norm.get("capacidade cabeças") or norm.get("capacidade cabecas") or "0") or 0)
+        bp_assoc = norm.get("código bp associado") or norm.get("codigo bp associado") or ""
+        bp_prop = norm.get("código bp propriedade") or norm.get("codigo bp propriedade") or ""
+        tipo_av = norm.get("tipo de aviário") or norm.get("tipo de aviario") or norm.get("tipo fazenda") or ""
+        ext = norm.get("extensionista") or ""
         lat = _to_float(norm.get("latitude") or norm.get("lat") or "")
         lng = _to_float(norm.get("longitude") or norm.get("lng") or norm.get("lon") or "")
 
@@ -53,14 +58,22 @@ def _aggregate_mtech_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
                 "municipio": municipio,
                 "qtd_aviarios": 1,
                 "area_total": round(area, 2),
+                "capacidade_cabecas": cap,
+                "codigo_bp_associado": bp_assoc,
+                "codigo_bp_propriedade": bp_prop,
+                "tipo_aviario": tipo_av,
+                "extensionista": ext,
                 "lat": lat,
                 "lng": lng,
             }
         else:
             rec["qtd_aviarios"] += 1
             rec["area_total"] = round(rec["area_total"] + area, 2)
+            rec["capacidade_cabecas"] += cap
             if not rec["nome"] and nome:
                 rec["nome"] = nome
+            if not rec["extensionista"] and ext:
+                rec["extensionista"] = ext
             if rec["lat"] is None and lat is not None:
                 rec["lat"] = lat
             if rec["lng"] is None and lng is not None:

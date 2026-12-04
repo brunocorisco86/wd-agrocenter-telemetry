@@ -545,13 +545,22 @@ class PostgresVoucherRepository:
         if not granjas:
             return 0
         sql = """
-            INSERT INTO wikidados.mdm_granjas (nucleo, nome, municipio, qtd_aviarios, area_total, lat, lng, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+            INSERT INTO wikidados.mdm_granjas (
+                nucleo, nome, municipio, qtd_aviarios, area_total,
+                capacidade_cabecas, codigo_bp_associado, codigo_bp_propriedade,
+                tipo_aviario, extensionista, lat, lng, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT (nucleo) DO UPDATE SET
                 nome = EXCLUDED.nome,
                 municipio = EXCLUDED.municipio,
                 qtd_aviarios = EXCLUDED.qtd_aviarios,
                 area_total = EXCLUDED.area_total,
+                capacidade_cabecas = EXCLUDED.capacidade_cabecas,
+                codigo_bp_associado = EXCLUDED.codigo_bp_associado,
+                codigo_bp_propriedade = EXCLUDED.codigo_bp_propriedade,
+                tipo_aviario = EXCLUDED.tipo_aviario,
+                extensionista = EXCLUDED.extensionista,
                 lat = COALESCE(EXCLUDED.lat, wikidados.mdm_granjas.lat),
                 lng = COALESCE(EXCLUDED.lng, wikidados.mdm_granjas.lng),
                 updated_at = NOW()
@@ -563,6 +572,11 @@ class PostgresVoucherRepository:
                 str(g.get("municipio") or ""),
                 int(g.get("qtd_aviarios") or 1),
                 float(g.get("area_total") or 0.0),
+                int(g.get("capacidade_cabecas") or 0),
+                str(g.get("codigo_bp_associado") or ""),
+                str(g.get("codigo_bp_propriedade") or ""),
+                str(g.get("tipo_aviario") or ""),
+                str(g.get("extensionista") or ""),
                 g.get("lat"),
                 g.get("lng"),
             )
@@ -896,44 +910,153 @@ class PostgresVoucherRepository:
             conn.commit()
         return row
 
-    def list_trips(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_trips(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                if start_dt and end_dt:
+                    cur.execute(
+                        "SELECT id, id AS trip_uid, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
+                        "started_at, ended_at, km_rodado, status, excecao_tipo, excecao_nota "
+                        "FROM wikidados.viagens_operacionais WHERE started_at BETWEEN %s AND %s "
+                        "ORDER BY started_at DESC LIMIT %s",
+                        (start_dt, end_dt, limit),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT id, id AS trip_uid, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
+                        "started_at, ended_at, km_rodado, status, excecao_tipo, excecao_nota "
+                        "FROM wikidados.viagens_operacionais ORDER BY started_at DESC LIMIT %s",
+                        (limit,),
+                    )
+                return cur.fetchall()
+
+    def get_trip_with_points(self, trip_uid: str) -> dict[str, Any] | None:
+        uid_clean = trip_uid.strip().lower()
+        if len(uid_clean) < 8:
+            return None
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
-                    "started_at, ended_at, km_rodado, status, excecao_tipo, excecao_nota "
-                    "FROM wikidados.viagens_operacionais ORDER BY started_at DESC LIMIT %s",
-                    (limit,),
+                    "SELECT id AS trip_uid, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, "
+                    "origem_nome, destino_nome, started_at, ended_at, km_rodado, status, excecao_tipo "
+                    "FROM wikidados.viagens_operacionais "
+                    "WHERE LOWER(id::text) LIKE %s ORDER BY started_at DESC LIMIT 1",
+                    (f"{uid_clean}%",),
                 )
-                return cur.fetchall()
+                trip = cur.fetchone()
+                if not trip:
+                    return None
+                end_bound = trip.get("ended_at") or datetime.now(timezone.utc)
+                cur.execute(
+                    "SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at "
+                    "FROM wikidados.posicoes_snapshot "
+                    "WHERE ativo_wikidados_id = %s AND captured_at BETWEEN %s AND %s "
+                    "ORDER BY captured_at ASC LIMIT 500",
+                    (trip["ativo_wikidados_id"], trip["started_at"], end_bound),
+                )
+                trip["points"] = cur.fetchall()
+                return trip
 
     def create_feed_delivery(self, **kwargs: Any) -> None:
+        granja_nome = str(kwargs.get("granja_nome") or "")
+        digits = "".join(ch for ch in granja_nome if ch.isdigit())
+        nucleo = int(digits) if digits else None
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
                     INSERT INTO wikidados.entregas_racao (
                         id, ativo_wikidados_id, placa, perfil_frota, origem_nome,
-                        granja_cerca_id, granja_nome, chegada_at, saida_at, permanencia_min
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        granja_cerca_id, granja_nome, nucleo, chegada_at, saida_at, permanencia_min
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         kwargs["id"], kwargs["ativo_wikidados_id"], kwargs["placa"], kwargs["perfil_frota"],
-                        kwargs["origem_nome"], kwargs["granja_cerca_id"], kwargs["granja_nome"],
+                        kwargs["origem_nome"], kwargs["granja_cerca_id"], granja_nome, nucleo,
                         kwargs["chegada_at"], kwargs["saida_at"], kwargs["permanencia_min"],
                     ),
                 )
             conn.commit()
 
-    def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_feed_deliveries(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        where_clause = "WHERE e.saida_at BETWEEN %s AND %s" if (start_dt and end_dt) else ""
+        params: tuple[Any, ...] = (start_dt, end_dt, limit) if (start_dt and end_dt) else (limit,)
+        sql = f"""
+            SELECT
+                e.id, e.id AS delivery_uid, e.ativo_wikidados_id, e.placa, e.perfil_frota,
+                e.origem_nome, e.granja_nome,
+                COALESCE(e.nucleo, NULLIF(regexp_replace(e.granja_nome, '\\D', '', 'g'), '')::int) AS nucleo,
+                COALESCE(m.nome, 'Não mapeado no MTech') AS associado_nome,
+                COALESCE(m.municipio, '') AS municipio,
+                COALESCE(m.qtd_aviarios, 0) AS qtd_aviarios,
+                COALESCE(m.area_total, 0) AS area_total,
+                COALESCE(m.capacidade_cabecas, 0) AS capacidade_cabecas,
+                COALESCE(m.extensionista, '') AS extensionista,
+                m.lat AS granja_lat, m.lng AS granja_lng,
+                e.chegada_at, e.saida_at, e.permanencia_min
+            FROM wikidados.entregas_racao e
+            LEFT JOIN wikidados.mdm_granjas m
+                ON m.nucleo = COALESCE(e.nucleo, NULLIF(regexp_replace(e.granja_nome, '\\D', '', 'g'), '')::int)
+            {where_clause}
+            ORDER BY e.saida_at DESC
+            LIMIT %s
+        """
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchall()
+
+    def get_feed_delivery_with_points(self, delivery_uid: str) -> dict[str, Any] | None:
+        uid_clean = delivery_uid.strip().lower()
+        if len(uid_clean) < 8:
+            return None
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, ativo_wikidados_id, placa, perfil_frota, origem_nome, granja_nome, chegada_at, saida_at, permanencia_min "
-                    "FROM wikidados.entregas_racao ORDER BY saida_at DESC LIMIT %s",
-                    (limit,),
+                    """
+                    SELECT
+                        e.id AS delivery_uid, e.ativo_wikidados_id, e.placa, e.perfil_frota,
+                        e.origem_nome, e.granja_nome,
+                        COALESCE(e.nucleo, NULLIF(regexp_replace(e.granja_nome, '\\D', '', 'g'), '')::int) AS nucleo,
+                        COALESCE(m.nome, 'Não mapeado no MTech') AS associado_nome,
+                        COALESCE(m.municipio, '') AS municipio,
+                        COALESCE(m.qtd_aviarios, 0) AS qtd_aviarios,
+                        COALESCE(m.area_total, 0) AS area_total,
+                        COALESCE(m.capacidade_cabecas, 0) AS capacidade_cabecas,
+                        COALESCE(m.extensionista, '') AS extensionista,
+                        e.chegada_at, e.saida_at, e.permanencia_min
+                    FROM wikidados.entregas_racao e
+                    LEFT JOIN wikidados.mdm_granjas m
+                        ON m.nucleo = COALESCE(e.nucleo, NULLIF(regexp_replace(e.granja_nome, '\\D', '', 'g'), '')::int)
+                    WHERE LOWER(e.id::text) LIKE %s
+                    ORDER BY e.saida_at DESC
+                    LIMIT 1
+                    """,
+                    (f"{uid_clean}%",),
                 )
-                return cur.fetchall()
+                delivery = cur.fetchone()
+                if not delivery:
+                    return None
+                win_start = delivery["chegada_at"] - timedelta(hours=2)
+                cur.execute(
+                    "SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at "
+                    "FROM wikidados.posicoes_snapshot "
+                    "WHERE ativo_wikidados_id = %s AND captured_at BETWEEN %s AND %s "
+                    "ORDER BY captured_at ASC LIMIT 500",
+                    (delivery["ativo_wikidados_id"], win_start, delivery["saida_at"]),
+                )
+                delivery["points"] = cur.fetchall()
+                return delivery
 
     def insert_telemetry_events(self, events: list[dict[str, Any]]) -> int:
         if not events:

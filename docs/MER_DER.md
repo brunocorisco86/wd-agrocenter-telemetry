@@ -78,6 +78,35 @@ erDiagram
         timestamptz created_at
     }
 
+    MDM_GRANJAS {
+        int nucleo PK "Numero do Nucleo MTech (1:1 N+nucleo)"
+        text nome "Nome Fazenda (Associado)"
+        text municipio "Nome Cidade"
+        int qtd_aviarios "Contagem de aviarios (Fazenda)"
+        double area_total "Area construida total (m2)"
+        int capacidade_cabecas "Capacidade de cabecas"
+        text codigo_bp_associado "Codigo BP Associado"
+        text codigo_bp_propriedade "Codigo BP Propriedade"
+        text tipo_aviario "Tipo de Aviario"
+        text extensionista "Extensionista responsavel"
+        double lat
+        double lng
+    }
+
+    ENTREGAS_RACAO {
+        uuid id PK "UID da Entrega de Racao"
+        text ativo_wikidados_id
+        text placa
+        text perfil_frota
+        text origem_nome
+        text granja_cerca_id
+        text granja_nome
+        int nucleo FK "Join 1:1 MDM_GRANJAS"
+        timestamptz chegada_at
+        timestamptz saida_at
+        double permanencia_min
+    }
+
     ATIVOS ||--o{ ENTREGAS_VOUCHER : "executa"
     CERCAS ||--o{ ENTREGAS_VOUCHER : "origem"
     CERCAS ||--o{ ENTREGAS_VOUCHER : "destino"
