@@ -234,6 +234,9 @@ class FakeVoucherRepo:
     def list_factory_queue(self, limit: int = 40) -> dict[str, list[dict[str, Any]]]:
         return {"em_fila": [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "cerca_nome": "EXPEDICAO FABRICA 2", "tempo_atual_min": 25.0}], "historico_saidas": []}
 
+    def search_cerca_visits(self, *, start_dt: datetime, end_dt: datetime, query: str = "", placa: str = "", role: str = "", limit: int = 200) -> list[dict[str, Any]]:
+        return [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "cerca_nome": "N101", "cerca_categoria": "AVICULTURA", "cerca_role": "granja", "permanencia_min": 15.0}]
+
     def get_ativo_route(self, ativo_wikidados_id: str, hours: int = 24, limit: int = 300) -> list[dict[str, Any]]:
         return [{"lat": -24.28, "lng": -53.84, "velocidade": 45.0, "cerca_atual_nome": "Fábrica 2", "data_hora_gps": "04-12-2026 16:00:00"}]
 
@@ -344,6 +347,8 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.get("/api/v1/poi-visits/export.xlsx?preset=7d").status_code == 200
     assert client.get("/api/v1/fleet/positions.kmz").status_code == 200
     assert client.get("/api/v1/ativos/ativo-1/route.kmz").status_code == 200
+    assert client.get("/api/v1/audit/visits?q=N101&role=granja").json()[0]["cerca_nome"] == "N101"
+    assert client.get("/api/v1/audit/visits/export.xlsx?q=N101").status_code == 200
     assert client.patch("/api/v1/ativos/ativo-1", json={"perfil_frota": "racao_peixe", "base_cerca_id": "Fábrica 3"}).json()["perfil_frota"] == "racao_peixe"
 
     # 7. Bulk Garagem, Export/Import CSV e Auditoria MDM (1:1 nucleo <-> N+nucleo)

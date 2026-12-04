@@ -294,6 +294,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         <button class="seg-btn" onclick="switchDashSeg('deliveries', this)">Entregas Ração</button>
         <button class="seg-btn" onclick="switchDashSeg('trips', this)">Viagens</button>
         <button class="seg-btn" onclick="switchDashSeg('pois', this)">POIs</button>
+        <button class="seg-btn" onclick="switchDashSeg('audit', this)">Auditoria</button>
       </div>
       <div id="dash-seg-queue">
         <div class="chips" id="queue-filters" style="margin-bottom:8px;"></div>
@@ -318,6 +319,31 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           </span>
         </h2>
         <div id="list-pois"></div>
+      </div>
+      <div id="dash-seg-audit" class="card" style="display:none;">
+        <h2>
+          <span>Auditoria de Visitas (Entrada em Geocercas)</span>
+          <button class="btn btn-gold btn-sm" type="button" onclick="exportAuditXlsx()">XLSX</button>
+        </h2>
+        <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));">
+          <input id="audit-q" placeholder="Granja / Ponto (ex: N101)" oninput="loadAuditVisits()">
+          <input id="audit-placa" placeholder="Placa (opcional)" oninput="loadAuditVisits()">
+          <select id="audit-role" onchange="loadAuditVisits()">
+            <option value="">Todos os pontos</option>
+            <option value="granja">Granjas (Avicultura)</option>
+            <option value="fabrica">Fábricas</option>
+            <option value="balanca">Balanças</option>
+            <option value="zona_interna">Zonas Internas</option>
+            <option value="poi">POIs</option>
+          </select>
+          <select id="audit-preset" onchange="loadAuditVisits()">
+            <option value="today">Hoje</option>
+            <option value="24h">24h</option>
+            <option value="7d" selected>7 dias</option>
+            <option value="30d">30 dias</option>
+          </select>
+        </div>
+        <div id="list-audit"></div>
       </div>
     </section>
 
@@ -523,9 +549,10 @@ function toggleFocusPanel() {
 function switchDashSeg(seg, btnEl) {
   document.querySelectorAll("#tab-dashboards .seg-btn").forEach(b => b.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
-  ["queue", "deliveries", "trips", "pois"].forEach(s => {
+  ["queue", "deliveries", "trips", "pois", "audit"].forEach(s => {
     document.getElementById(`dash-seg-${s}`).style.display = s === seg ? "block" : "none";
   });
+  if (seg === "audit") loadAuditVisits();
 }
 
 document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
@@ -749,6 +776,28 @@ async function loadPois() {
 function exportPoisXlsx() {
   const preset = document.getElementById("poi-preset").value;
   window.location.href = `${BASE}/api/v1/poi-visits/export.xlsx?preset=${encodeURIComponent(preset)}`;
+}
+
+function _auditQs() {
+  return new URLSearchParams({
+    preset: document.getElementById("audit-preset").value,
+    q: document.getElementById("audit-q").value,
+    placa: document.getElementById("audit-placa").value,
+    role: document.getElementById("audit-role").value,
+  }).toString();
+}
+
+async function loadAuditVisits() {
+  const rows = await api(`/api/v1/audit/visits?${_auditQs()}`).catch(() => []);
+  document.getElementById("list-audit").innerHTML = rows.map(r => {
+    const ent = r.entered_at ? new Date(r.entered_at).toLocaleString("pt-BR") : "-";
+    const sai = r.exited_at ? new Date(r.exited_at).toLocaleTimeString("pt-BR") : "Ainda no local";
+    return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(r.ativo_wikidados_id)}','${esc(r.placa)}')"><div><b>${esc(r.placa)}</b> • ${esc(r.cerca_nome)} <span class="badge">${esc(r.cerca_role || r.cerca_categoria)}</span><br><small style="color:#475569">Entrada: ${ent} &rarr; Saída: ${sai}</small></div><span class="badge badge-warn">${esc(r.permanencia_min ?? "ativo")} min</span></div>`;
+  }).join("") || "<small>Nenhuma entrada em geocerca encontrada para os filtros.</small>";
+}
+
+function exportAuditXlsx() {
+  window.location.href = `${BASE}/api/v1/audit/visits/export.xlsx?${_auditQs()}`;
 }
 
 async function loadDashboards() {

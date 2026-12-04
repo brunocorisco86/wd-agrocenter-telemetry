@@ -788,6 +788,37 @@ class PostgresVoucherRepository:
                     )
                 return cur.fetchall()
 
+    def search_cerca_visits(
+        self,
+        *,
+        start_dt: datetime,
+        end_dt: datetime,
+        query: str = "",
+        placa: str = "",
+        role: str = "",
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        q_like = f"%{query.strip()}%" if query.strip() else ""
+        p_like = f"%{placa.strip()}%" if placa.strip() else ""
+        r_val = role.strip()
+        sql = """
+            SELECT
+                id, ativo_wikidados_id, placa, cerca_wikidados_id,
+                cerca_nome, cerca_categoria, cerca_role,
+                entered_at, exited_at, permanencia_min
+            FROM wikidados.eventos_cerca
+            WHERE entered_at BETWEEN %s AND %s
+              AND (%s = '' OR cerca_nome ILIKE %s)
+              AND (%s = '' OR placa ILIKE %s)
+              AND (%s = '' OR cerca_role = %s)
+            ORDER BY entered_at DESC
+            LIMIT %s
+        """
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (start_dt, end_dt, q_like, q_like, p_like, p_like, r_val, r_val, limit))
+                return cur.fetchall()
+
     def get_open_trip(self, ativo_wikidados_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
             with conn.cursor() as cur:

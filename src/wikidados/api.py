@@ -61,6 +61,9 @@ class VoucherRepoProtocol(Protocol):
     def list_poi_visits(
         self, start_dt: datetime | None = None, end_dt: datetime | None = None, limit: int = 100
     ) -> list[dict[str, Any]]: ...
+    def search_cerca_visits(
+        self, *, start_dt: datetime, end_dt: datetime, query: str = "", placa: str = "", role: str = "", limit: int = 200
+    ) -> list[dict[str, Any]]: ...
     def list_factory_queue(self, limit: int = 40) -> dict[str, list[dict[str, Any]]]: ...
     def get_ativo_route(self, ativo_wikidados_id: str, hours: int = 24, limit: int = 300) -> list[dict[str, Any]]: ...
     def list_map_geofences(self) -> list[dict[str, Any]]: ...
@@ -471,6 +474,58 @@ def create_app(
     def get_factory_queue(request: Request) -> dict[str, list[dict[str, Any]]]:
         _require_role(request, "user")
         return db_repo.list_factory_queue()
+
+    @app.get("/api/v1/audit/visits")
+    def search_audit_visits(
+        request: Request,
+        preset: str = "7d",
+        start: str = "",
+        end: str = "",
+        q: str = "",
+        placa: str = "",
+        role: str = "",
+    ) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        return db_repo.search_cerca_visits(start_dt=start_dt, end_dt=end_dt, query=q, placa=placa, role=role)
+
+    @app.get("/api/v1/audit/visits/export.xlsx")
+    def export_audit_visits_xlsx(
+        request: Request,
+        preset: str = "7d",
+        start: str = "",
+        end: str = "",
+        q: str = "",
+        placa: str = "",
+        role: str = "",
+    ) -> Response:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        rows_db = db_repo.search_cerca_visits(
+            start_dt=start_dt, end_dt=end_dt, query=q, placa=placa, role=role, limit=500
+        )
+        rows = [
+            [
+                r.get("placa", ""),
+                r.get("cerca_nome", ""),
+                r.get("cerca_categoria", ""),
+                r.get("cerca_role", ""),
+                r["entered_at"].isoformat() if r.get("entered_at") else "",
+                r["exited_at"].isoformat() if r.get("exited_at") else "Ainda no local",
+                r.get("permanencia_min", ""),
+            ]
+            for r in rows_db
+        ]
+        xlsx_bytes = build_xlsx(
+            ["Placa", "Ponto / Granja", "Categoria", "Papel", "Entrada", "Saída", "Permanência (min)"],
+            rows,
+            sheet_name="Auditoria Visitas",
+        )
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": "attachment; filename=auditoria_visitas.xlsx"},
+        )
 
     def _resolve_kpi_window(preset: str, start: str, end: str) -> tuple[datetime, datetime]:
         now = datetime.now(timezone.utc)
