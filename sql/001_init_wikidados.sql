@@ -8,12 +8,14 @@ CREATE TABLE IF NOT EXISTS wikidados.ativos (
     descricao TEXT NOT NULL DEFAULT '',
     tipo TEXT NOT NULL DEFAULT '',
     equipamento_serial TEXT NOT NULL DEFAULT '',
+    garagem TEXT NOT NULL DEFAULT '',
     perfil_frota TEXT NOT NULL DEFAULT 'outros',
     base_cerca_id TEXT NOT NULL DEFAULT '',
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE wikidados.ativos ADD COLUMN IF NOT EXISTS garagem TEXT NOT NULL DEFAULT '';
 ALTER TABLE wikidados.ativos ADD COLUMN IF NOT EXISTS perfil_frota TEXT NOT NULL DEFAULT 'outros';
 ALTER TABLE wikidados.ativos ADD COLUMN IF NOT EXISTS base_cerca_id TEXT NOT NULL DEFAULT '';
 
@@ -175,3 +177,12 @@ CREATE TABLE IF NOT EXISTS wikidados.eventos_telemetria (
 
 CREATE INDEX IF NOT EXISTS idx_eventos_telemetria_cat_time
     ON wikidados.eventos_telemetria (categoria_evento, occurred_at DESC);
+
+CREATE TABLE IF NOT EXISTS wikidados.mdm_granjas (
+    nucleo INTEGER PRIMARY KEY,
+    nome TEXT NOT NULL DEFAULT '',
+    municipio TEXT NOT NULL DEFAULT '',
+    lat DOUBLE PRECISION,
+    lng DOUBLE PRECISION,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

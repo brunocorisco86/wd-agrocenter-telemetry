@@ -57,6 +57,7 @@ class FakeVoucherRepo:
         self.cercas: dict[str, dict[str, Any]] = {}
         self.vouchers: dict[str, dict[str, Any]] = {}
         self.positions: dict[str, list[dict[str, Any]]] = {}
+        self.mdm_granjas: dict[int, dict[str, Any]] = {}
         self.users: dict[str, dict[str, Any]] = {
             "admin": {"id": "u-adm", "username": "admin", "password_hash": hash_password("Admin123"), "role": "admin", "ativo": True},
             "sup": {"id": "u-sup", "username": "sup", "password_hash": hash_password("Sup12345"), "role": "supervisor", "ativo": True},
@@ -163,7 +164,40 @@ class FakeVoucherRepo:
         return None
 
     def list_ativos_all(self) -> list[dict[str, Any]]:
-        return [{**a, "perfil_frota": "racao_frango", "base_cerca_id": "Fábrica 2"} for a in self.ativos.values()]
+        return [{**a, "garagem": "GARAGEM PALOTINA", "perfil_frota": a.get("perfil_frota", "racao_frango"), "base_cerca_id": a.get("base_cerca_id", "Fábrica 2")} for a in self.ativos.values()]
+
+    def bulk_update_ativos_by_garagem(self, garagem: str, perfil_frota: str, base_cerca_id: str) -> int:
+        count = 0
+        for a in self.ativos.values():
+            a["perfil_frota"] = perfil_frota
+            a["base_cerca_id"] = base_cerca_id
+            count += 1
+        return count
+
+    def bulk_update_ativos_rows(self, rows: list[tuple[str, str, str]]) -> int:
+        for perfil, base, wid in rows:
+            if wid in self.ativos:
+                self.ativos[wid]["perfil_frota"] = perfil
+                self.ativos[wid]["base_cerca_id"] = base
+        return len(rows)
+
+    def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int:
+        for g in granjas:
+            self.mdm_granjas[g["nucleo"]] = g
+        return len(granjas)
+
+    def list_mdm_audit(self) -> list[dict[str, Any]]:
+        res = []
+        for nuc, g in sorted(self.mdm_granjas.items()):
+            matched = next((c for c in self.cercas.values() if c["nome"] == f"N{nuc}"), None)
+            res.append({
+                "nucleo": nuc,
+                "mtech_nome": g["nome"],
+                "municipio": g["municipio"],
+                "status_cadastro": "cadastrado" if matched else "pendente",
+                "cerca_nome": matched["nome"] if matched else None,
+            })
+        return res
 
     def update_ativo_profile(self, wikidados_id: str, perfil_frota: str, base_cerca_id: str) -> dict[str, Any] | None:
         a = self.ativos.get(wikidados_id)
@@ -274,3 +308,13 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.get("/api/v1/poi-visits").json()[0]["cerca_nome"] == "POSTO C.VALE"
     assert client.get("/api/v1/kpis").json()["velocidade_media_kmh"] == 48.2
     assert client.patch("/api/v1/ativos/ativo-1", json={"perfil_frota": "racao_peixe", "base_cerca_id": "Fábrica 3"}).json()["perfil_frota"] == "racao_peixe"
+
+    # 7. Bulk Garagem, Export/Import CSV e Auditoria MDM (1:1 nucleo <-> N+nucleo)
+    assert client.post("/api/v1/ativos/bulk-garagem", json={"garagem": "GARAGEM PALOTINA", "perfil_frota": "aves_vivas", "base_cerca_id": ""}).json()["atualizados"] == 1
+    csv_out = client.get("/api/v1/ativos/export.csv")
+    assert csv_out.status_code == 200 and "GARAGEM PALOTINA" in csv_out.text
+    assert client.post("/api/v1/ativos/import.csv", json={"csv_text": "wikidados_id;perfil_frota;base_cerca_id\nativo-1;racao_frango;Fábrica 2"}).json()["atualizados"] == 1
+
+    assert client.post("/api/v1/mdm/granjas/import", json={"csv_text": "nucleo;nome;municipio\n101;Granja 101;Palotina\n999;Granja Pendente;Toledo"}).json()["importados"] == 2
+    mdm_rows = client.get("/api/v1/mdm/granjas").json()
+    assert len(mdm_rows) == 2 and mdm_rows[0]["status_cadastro"] == "pendente"

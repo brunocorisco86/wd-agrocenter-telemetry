@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import logging
 import secrets
 import time
@@ -43,6 +45,10 @@ class VoucherRepoProtocol(Protocol):
     def update_user(self, *, user_id: str, role: str | None = None, ativo: bool | None = None) -> dict[str, Any] | None: ...
     def list_ativos_all(self) -> list[dict[str, Any]]: ...
     def update_ativo_profile(self, wikidados_id: str, perfil_frota: str, base_cerca_id: str) -> dict[str, Any] | None: ...
+    def bulk_update_ativos_by_garagem(self, garagem: str, perfil_frota: str, base_cerca_id: str) -> int: ...
+    def bulk_update_ativos_rows(self, rows: list[tuple[str, str, str]]) -> int: ...
+    def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int: ...
+    def list_mdm_audit(self) -> list[dict[str, Any]]: ...
     def get_latest_fleet_positions(self) -> list[dict[str, Any]]: ...
     def list_trips(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None: ...
@@ -59,6 +65,16 @@ class UpdateAtivoProfileRequest(BaseModel):
 class TripExceptionRequest(BaseModel):
     excecao_tipo: Literal["", "pernoite_casa", "reparo"]
     excecao_nota: str = ""
+
+
+class BulkGaragemRequest(BaseModel):
+    garagem: str = Field(min_length=1)
+    perfil_frota: Literal["racao_frango", "racao_peixe", "aves_vivas", "abatedouro", "outros"]
+    base_cerca_id: str = ""
+
+
+class CsvImportRequest(BaseModel):
+    csv_text: str = Field(min_length=1)
 
 
 class LoginRequest(BaseModel):
@@ -354,6 +370,87 @@ def create_app(
     def trigger_collector(request: Request) -> dict[str, Any]:
         _require_role(request, "supervisor")
         return collect_once(wd_client, db_repo)  # type: ignore[arg-type]
+
+    @app.post("/api/v1/ativos/bulk-garagem")
+    def bulk_garagem(body: BulkGaragemRequest, request: Request) -> dict[str, int]:
+        _require_role(request, "supervisor")
+        updated = db_repo.bulk_update_ativos_by_garagem(body.garagem, body.perfil_frota, body.base_cerca_id)
+        return {"atualizados": updated}
+
+    @app.get("/api/v1/ativos/export.csv")
+    def export_ativos_csv(request: Request) -> PlainTextResponse:
+        _require_role(request, "user")
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf, delimiter=";")
+        writer.writerow(["wikidados_id", "placa", "descricao", "garagem", "perfil_frota", "base_cerca_id"])
+        for a in db_repo.list_ativos_all():
+            writer.writerow([
+                a.get("wikidados_id", ""),
+                a.get("placa", ""),
+                a.get("descricao", ""),
+                a.get("garagem", ""),
+                a.get("perfil_frota", "outros"),
+                a.get("base_cerca_id", ""),
+            ])
+        return PlainTextResponse(
+            buf.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=frota_cvale.csv"},
+        )
+
+    @app.post("/api/v1/ativos/import.csv")
+    def import_ativos_csv(body: CsvImportRequest, request: Request) -> dict[str, int]:
+        _require_role(request, "supervisor")
+        raw = body.csv_text.lstrip("\ufeff").strip()
+        if not raw:
+            raise HTTPException(status_code=400, detail="CSV vazio")
+        sample = raw.splitlines()[0]
+        delim = ";" if ";" in sample else ","
+        reader = csv.DictReader(io.StringIO(raw), delimiter=delim)
+        valid_profiles = {"racao_frango", "racao_peixe", "aves_vivas", "abatedouro", "outros"}
+        rows: list[tuple[str, str, str]] = []
+        for row in reader:
+            wid = (row.get("wikidados_id") or "").strip()
+            perfil = (row.get("perfil_frota") or "outros").strip()
+            base = (row.get("base_cerca_id") or "").strip()
+            if wid and perfil in valid_profiles:
+                rows.append((perfil, base, wid))
+        updated = db_repo.bulk_update_ativos_rows(rows)
+        return {"atualizados": updated}
+
+    @app.get("/api/v1/mdm/granjas")
+    def get_mdm_audit(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.list_mdm_audit()
+
+    @app.post("/api/v1/mdm/granjas/import")
+    def import_mdm_granjas(body: CsvImportRequest, request: Request) -> dict[str, int]:
+        _require_role(request, "supervisor")
+        raw = body.csv_text.lstrip("\ufeff").strip()
+        if not raw:
+            raise HTTPException(status_code=400, detail="CSV vazio")
+        sample = raw.splitlines()[0]
+        delim = ";" if ";" in sample else ","
+        reader = csv.DictReader(io.StringIO(raw), delimiter=delim)
+        items: list[dict[str, Any]] = []
+        for row in reader:
+            norm = {str(k).strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            nuc_raw = norm.get("nucleo") or norm.get("núcleo") or norm.get("codigo") or norm.get("id") or ""
+            digits = "".join(ch for ch in nuc_raw if ch.isdigit())
+            if not digits:
+                continue
+            lat_s = (norm.get("lat") or norm.get("latitude") or "").replace(",", ".")
+            lng_s = (norm.get("lng") or norm.get("lon") or norm.get("longitude") or "").replace(",", ".")
+            items.append({
+                "nucleo": int(digits),
+                "nome": norm.get("nome") or norm.get("granja") or norm.get("produtor") or "",
+                "municipio": norm.get("municipio") or norm.get("município") or norm.get("cidade") or "",
+                "lat": float(lat_s) if lat_s else None,
+                "lng": float(lng_s) if lng_s else None,
+            })
+        saved = db_repo.upsert_mdm_granjas(items)
+        return {"importados": saved}
 
     @app.get("/api/v1/vouchers")
     def list_vouchers(request: Request) -> list[dict[str, Any]]:

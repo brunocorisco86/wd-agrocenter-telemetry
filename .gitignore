@@ -23,6 +23,8 @@ build/
 logs/
 *.log
 tmp/
+data/raw/*
+!data/raw/.gitkeep
 
 # IDE / Sistema Operacional
 .vscode/

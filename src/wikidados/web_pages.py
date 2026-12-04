@@ -209,6 +209,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
   <button class="nav-btn active" data-tab="mapa"><span>🗺️</span>Mapa</button>
   <button class="nav-btn" data-tab="dashboards"><span>📊</span>Dashboards</button>
   <button class="nav-btn" data-tab="kpis"><span>⚡</span>KPIs</button>
+  <button class="nav-btn" data-tab="mdm"><span>🏡</span>MDM</button>
   <button class="nav-btn" data-tab="vouchers"><span>🎫</span>Vouchers</button>
   <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none;"><span>⚙️</span>Admin</button>
 </nav>
@@ -271,6 +272,31 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
       </div>
     </section>
 
+    <section id="tab-mdm" class="view">
+      <div class="grid grid-2">
+        <div class="card">
+          <h2>
+            <span>Auditoria MDM • Granjas (MTech &harr; N+Inteiro)</span>
+            <label class="btn btn-cyan btn-sm" style="display:inline-flex; align-items:center; margin:0; cursor:pointer;">
+              Importar CSV MTech<input type="file" accept=".csv,.txt" style="display:none;" onchange="importMdmCsv(this)">
+            </label>
+          </h2>
+          <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+            <span class="badge" id="mdm-total">0 núcleos</span>
+            <span class="badge" id="mdm-ok">0 cadastrados</span>
+            <span class="badge badge-warn" id="mdm-pend">0 pendentes</span>
+          </div>
+          <input id="mdm-filter" placeholder="Filtrar núcleo, nome ou status (pendente/cadastrado)..." oninput="renderMdmList()" style="margin-bottom:8px;">
+          <div id="list-mdm" style="max-height:420px; overflow:auto;"></div>
+        </div>
+        <div class="card">
+          <h2>Mapa da Granja &amp; Geocerca</h2>
+          <div id="mdm-map" style="width:100%; height:440px; border-radius:12px; border:1px solid #E2E8F0;"></div>
+          <small id="mdm-map-info" style="display:block; margin-top:8px; color:#475569;">Clique em um núcleo na lista para visualizar localização e geocerca.</small>
+        </div>
+      </div>
+    </section>
+
     <section id="tab-vouchers" class="view">
       <div class="grid grid-2">
         <div class="card" id="voucher-create-card" style="display:none;">
@@ -308,8 +334,33 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           <div id="list-users"></div>
         </div>
         <div class="card">
-          <h2>Perfil &amp; Base dos Caminhões (Fábrica 2 / 3)</h2>
-          <div id="list-trucks-admin" style="max-height:420px; overflow:auto;"></div>
+          <h2>
+            <span>Caminhões por Garagem &amp; Planilha</span>
+            <span style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="btn btn-cyan btn-sm" style="text-decoration:none; display:inline-flex; align-items:center;" href="__BASE_PATH__/api/v1/ativos/export.csv">Exportar CSV</a>
+              <label class="btn btn-gold btn-sm" style="display:inline-flex; align-items:center; margin:0; cursor:pointer;">
+                Importar CSV<input type="file" accept=".csv,.txt" style="display:none;" onchange="importFleetCsv(this)">
+              </label>
+            </span>
+          </h2>
+          <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));">
+            <select id="bulk-garagem" onchange="renderTrucksAdmin()"></select>
+            <select id="bulk-perfil">
+              <option value="racao_frango">racao_frango</option>
+              <option value="racao_peixe">racao_peixe</option>
+              <option value="aves_vivas">aves_vivas</option>
+              <option value="abatedouro">abatedouro</option>
+              <option value="outros">outros</option>
+            </select>
+            <select id="bulk-base">
+              <option value="">Sem base</option>
+              <option value="Fábrica 2">Fábrica 2</option>
+              <option value="Fábrica 3">Fábrica 3</option>
+            </select>
+            <button class="btn btn-primary btn-sm" type="button" onclick="applyBulkGaragem()">Aplicar na Garagem</button>
+          </div>
+          <div id="truck-admin-msg" class="msg"></div>
+          <div id="list-trucks-admin" style="max-height:360px; overflow:auto;"></div>
         </div>
       </div>
     </section>
@@ -320,7 +371,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 <script>
 const BASE = "__BASE_PATH__";
 const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", abatedouro: "#0F172A", outros: "#64748B" };
-let map, layerGroup, fleetData = [], activeProfile = "Todos", CURRENT_USER = null;
+let map, layerGroup, mdmMap, mdmLayer, fleetData = [], mdmData = [], trucksAdminData = [], activeProfile = "Todos", CURRENT_USER = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path, opts = {}) {
@@ -335,6 +386,7 @@ document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
   btn.classList.add("active");
   document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
   if (btn.dataset.tab === "mapa" && map) setTimeout(() => map.invalidateSize(), 120);
+  if (btn.dataset.tab === "mdm") { initMdmMap(); setTimeout(() => mdmMap.invalidateSize(), 120); }
 });
 
 document.querySelectorAll("#profile-filters .chip").forEach(chip => chip.onclick = () => {
@@ -469,7 +521,93 @@ async function loadAdmin() {
   if (CURRENT_USER.role !== "admin") return;
   const [users, trucks] = await Promise.all([api("/api/v1/users"), api("/api/v1/ativos/all")].map(p => p.catch(() => [])));
   document.getElementById("list-users").innerHTML = users.map(u => `<div class="list-item"><span>${esc(u.username)}</span><span class="badge">${esc(u.role)}</span></div>`).join("");
-  document.getElementById("list-trucks-admin").innerHTML = trucks.map(t => `<div class="list-item"><b>${esc(t.placa)}</b><select onchange="updateTruck('${esc(t.wikidados_id)}',this.value,'${esc(t.base_cerca_id)}')"><option ${t.perfil_frota==="outros"?"selected":""} value="outros">outros</option><option ${t.perfil_frota==="racao_frango"?"selected":""} value="racao_frango">racao_frango</option><option ${t.perfil_frota==="racao_peixe"?"selected":""} value="racao_peixe">racao_peixe</option><option ${t.perfil_frota==="aves_vivas"?"selected":""} value="aves_vivas">aves_vivas</option><option ${t.perfil_frota==="abatedouro"?"selected":""} value="abatedouro">abatedouro</option></select><select onchange="updateTruck('${esc(t.wikidados_id)}','${esc(t.perfil_frota)}',this.value)"><option value="">Sem base</option><option ${t.base_cerca_id==="Fábrica 2"?"selected":""}>Fábrica 2</option><option ${t.base_cerca_id==="Fábrica 3"?"selected":""}>Fábrica 3</option></select></div>`).join("");
+  trucksAdminData = trucks;
+  const garagens = [...new Set(trucks.map(t => t.garagem || "(Sem garagem)"))];
+  document.getElementById("bulk-garagem").innerHTML = `<option value="">Todas as garagens (${trucks.length})</option>` + garagens.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
+  renderTrucksAdmin();
+}
+
+function renderTrucksAdmin() {
+  const gFilter = document.getElementById("bulk-garagem").value;
+  const list = gFilter ? trucksAdminData.filter(t => (t.garagem || "(Sem garagem)") === gFilter) : trucksAdminData;
+  document.getElementById("list-trucks-admin").innerHTML = list.map(t => `<div class="list-item"><div><b>${esc(t.placa)}</b><br><small style="color:#475569">${esc(t.garagem || "Sem garagem")}</small></div><select onchange="updateTruck('${esc(t.wikidados_id)}',this.value,'${esc(t.base_cerca_id)}')"><option ${t.perfil_frota==="outros"?"selected":""} value="outros">outros</option><option ${t.perfil_frota==="racao_frango"?"selected":""} value="racao_frango">racao_frango</option><option ${t.perfil_frota==="racao_peixe"?"selected":""} value="racao_peixe">racao_peixe</option><option ${t.perfil_frota==="aves_vivas"?"selected":""} value="aves_vivas">aves_vivas</option><option ${t.perfil_frota==="abatedouro"?"selected":""} value="abatedouro">abatedouro</option></select><select onchange="updateTruck('${esc(t.wikidados_id)}','${esc(t.perfil_frota)}',this.value)"><option value="">Sem base</option><option ${t.base_cerca_id==="Fábrica 2"?"selected":""}>Fábrica 2</option><option ${t.base_cerca_id==="Fábrica 3"?"selected":""}>Fábrica 3</option></select></div>`).join("");
+}
+
+async function applyBulkGaragem() {
+  const garagem = document.getElementById("bulk-garagem").value;
+  if (!garagem) { alert("Selecione uma garagem específica."); return; }
+  const res = await api("/api/v1/ativos/bulk-garagem", { method: "POST", body: JSON.stringify({ garagem, perfil_frota: document.getElementById("bulk-perfil").value, base_cerca_id: document.getElementById("bulk-base").value }) });
+  document.getElementById("truck-admin-msg").textContent = `${res.atualizados} caminhões atualizados na garagem ${garagem}.`;
+  loadAdmin();
+}
+
+function importFleetCsv(input) {
+  const file = input.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const res = await api("/api/v1/ativos/import.csv", { method: "POST", body: JSON.stringify({ csv_text: reader.result }) });
+    document.getElementById("truck-admin-msg").textContent = `${res.atualizados} caminhões atualizados via planilha.`;
+    loadAdmin();
+  };
+  reader.readAsText(file);
+}
+
+function initMdmMap() {
+  if (mdmMap) return;
+  mdmMap = L.map("mdm-map").setView([-24.28, -53.84], 10);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(mdmMap);
+  mdmLayer = L.layerGroup().addTo(mdmMap);
+}
+
+async function loadMdm() {
+  mdmData = await api("/api/v1/mdm/granjas").catch(() => []);
+  const ok = mdmData.filter(x => x.status_cadastro === "cadastrado").length;
+  document.getElementById("mdm-total").textContent = `${mdmData.length} núcleos`;
+  document.getElementById("mdm-ok").textContent = `${ok} cadastrados`;
+  document.getElementById("mdm-pend").textContent = `${mdmData.length - ok} pendentes`;
+  renderMdmList();
+}
+
+function renderMdmList() {
+  const q = (document.getElementById("mdm-filter").value || "").toLowerCase();
+  const rows = mdmData.filter(g => !q || String(g.nucleo).includes(q) || (g.mtech_nome || "").toLowerCase().includes(q) || g.status_cadastro.includes(q));
+  document.getElementById("list-mdm").innerHTML = rows.map((g, idx) => `<div class="list-item" style="cursor:pointer;" onclick="focusMdm(${g.nucleo})"><div><b>N${esc(g.nucleo)}</b> • ${esc(g.mtech_nome || g.cerca_nome || "-")}<br><small style="color:#475569">${esc(g.municipio || "")}</small></div><span class="badge ${g.status_cadastro==="pendente"?"badge-warn":""}">${esc(g.status_cadastro)}</span></div>`).join("") || "<small>Importe o CSV de granjas do MTech para auditar.</small>";
+}
+
+function focusMdm(nucleo) {
+  initMdmMap();
+  mdmLayer.clearLayers();
+  const g = mdmData.find(x => x.nucleo === nucleo);
+  if (!g) return;
+  const lat = g.lat_centro ?? g.mtech_lat, lng = g.lng_centro ?? g.mtech_lng;
+  if (lat != null && lng != null) {
+    L.marker([lat, lng]).bindPopup(`<b>N${esc(g.nucleo)}</b><br>${esc(g.mtech_nome || g.cerca_nome || "")}`).addTo(mdmLayer).openPopup();
+    if (g.geo_tipo === "circle" && g.raio_metros) {
+      L.circle([lat, lng], { radius: g.raio_metros, color: "#0047AB", fillColor: "#00A8E8", fillOpacity: 0.25 }).addTo(mdmLayer);
+      mdmMap.setView([lat, lng], 15);
+    } else if (g.geo_tipo === "polygon" && g.geo_json && Array.isArray(g.geo_json.coordinates)) {
+      const pts = g.geo_json.coordinates.map(p => Array.isArray(p) ? [p[0], p[1]] : [p.lat, p.lng]).filter(p => p[0] != null);
+      if (pts.length) {
+        const poly = L.polygon(pts, { color: "#0047AB", fillColor: "#D4A017", fillOpacity: 0.25 }).addTo(mdmLayer);
+        mdmMap.fitBounds(poly.getBounds(), { padding: [20, 20] });
+      }
+    } else {
+      mdmMap.setView([lat, lng], 14);
+    }
+    document.getElementById("mdm-map-info").textContent = `Núcleo ${g.nucleo}: ${g.status_cadastro.toUpperCase()} (${g.geo_tipo || "somente coordenada MTech"})`;
+  } else {
+    document.getElementById("mdm-map-info").textContent = `Núcleo ${g.nucleo}: pendente na WikiDados e sem lat/lng no MTech.`;
+  }
+}
+
+function importMdmCsv(input) {
+  const file = input.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    await api("/api/v1/mdm/granjas/import", { method: "POST", body: JSON.stringify({ csv_text: reader.result }) });
+    loadMdm();
+  };
+  reader.readAsText(file);
 }
 
 async function createUser(e) {
@@ -483,7 +621,7 @@ async function createUser(e) {
 }
 
 const updateTruck = (id, perfil_frota, base_cerca_id) => api(`/api/v1/ativos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ perfil_frota, base_cerca_id }) });
-const refreshAll = () => { loadFleet(); loadDashboards(); loadKpis(); loadVouchers(); loadAdmin(); };
+const refreshAll = () => { loadFleet(); loadDashboards(); loadKpis(); loadMdm(); loadVouchers(); loadAdmin(); };
 
 boot();
 setInterval(() => { if (CURRENT_USER) loadFleet(); }, 300000);

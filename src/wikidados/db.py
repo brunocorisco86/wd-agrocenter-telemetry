@@ -49,13 +49,14 @@ class PostgresVoucherRepository:
             return 0
         sql = """
             INSERT INTO wikidados.ativos (
-                id, wikidados_id, placa, descricao, tipo, equipamento_serial, ativo, synced_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                id, wikidados_id, placa, descricao, tipo, equipamento_serial, garagem, ativo, synced_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT (wikidados_id) DO UPDATE SET
                 placa = EXCLUDED.placa,
                 descricao = EXCLUDED.descricao,
                 tipo = EXCLUDED.tipo,
                 equipamento_serial = EXCLUDED.equipamento_serial,
+                garagem = EXCLUDED.garagem,
                 ativo = EXCLUDED.ativo,
                 synced_at = NOW()
         """
@@ -71,6 +72,7 @@ class PostgresVoucherRepository:
                 str(item.get("descricao") or ""),
                 extract_label(item.get("categoria"), ""),
                 serial,
+                extract_label(item.get("garagem"), ""),
                 situacao != "DESCOMISSIONADO",
             ))
         with self._connect() as conn:
@@ -365,9 +367,84 @@ class PostgresVoucherRepository:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT wikidados_id, placa, descricao, equipamento_serial, perfil_frota, base_cerca_id, ativo "
-                    "FROM wikidados.ativos WHERE ativo = TRUE ORDER BY placa"
+                    "SELECT wikidados_id, placa, descricao, equipamento_serial, garagem, perfil_frota, base_cerca_id, ativo "
+                    "FROM wikidados.ativos WHERE ativo = TRUE ORDER BY garagem, placa"
                 )
+                return cur.fetchall()
+
+    def bulk_update_ativos_by_garagem(self, garagem: str, perfil_frota: str, base_cerca_id: str) -> int:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE wikidados.ativos SET perfil_frota = %s, base_cerca_id = %s WHERE garagem = %s AND ativo = TRUE",
+                    (perfil_frota, base_cerca_id, garagem),
+                )
+                updated = cur.rowcount
+            conn.commit()
+        return updated
+
+    def bulk_update_ativos_rows(self, rows: list[tuple[str, str, str]]) -> int:
+        """Atualiza (perfil_frota, base_cerca_id, wikidados_id) em lote (importação CSV)."""
+        if not rows:
+            return 0
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "UPDATE wikidados.ativos SET perfil_frota = %s, base_cerca_id = %s WHERE wikidados_id = %s",
+                    rows,
+                )
+            conn.commit()
+        return len(rows)
+
+    def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int:
+        if not granjas:
+            return 0
+        sql = """
+            INSERT INTO wikidados.mdm_granjas (nucleo, nome, municipio, lat, lng, updated_at)
+            VALUES (%s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (nucleo) DO UPDATE SET
+                nome = EXCLUDED.nome,
+                municipio = EXCLUDED.municipio,
+                lat = COALESCE(EXCLUDED.lat, wikidados.mdm_granjas.lat),
+                lng = COALESCE(EXCLUDED.lng, wikidados.mdm_granjas.lng),
+                updated_at = NOW()
+        """
+        params = [
+            (int(g["nucleo"]), str(g.get("nome") or ""), str(g.get("municipio") or ""), g.get("lat"), g.get("lng"))
+            for g in granjas
+        ]
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(sql, params)
+            conn.commit()
+        return len(params)
+
+    def list_mdm_audit(self) -> list[dict[str, Any]]:
+        """Cruza 1:1 nucleo MTech (int) com cerca WikiDados 'N<nucleo>' em AVICULTURA."""
+        sql = """
+            SELECT
+                m.nucleo,
+                m.nome AS mtech_nome,
+                m.municipio,
+                m.lat AS mtech_lat,
+                m.lng AS mtech_lng,
+                c.wikidados_id AS cerca_id,
+                c.nome AS cerca_nome,
+                c.geo_tipo,
+                c.geo_json,
+                c.lat_centro,
+                c.lng_centro,
+                c.raio_metros,
+                CASE WHEN c.wikidados_id IS NOT NULL THEN 'cadastrado' ELSE 'pendente' END AS status_cadastro
+            FROM wikidados.mdm_granjas m
+            LEFT JOIN wikidados.cercas c
+                ON UPPER(TRIM(c.nome)) = 'N' || m.nucleo::text
+                AND UPPER(c.categoria) LIKE '%%AVICULTURA%%'
+            ORDER BY (c.wikidados_id IS NOT NULL), m.nucleo
+        """
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql)
                 return cur.fetchall()
 
     def update_ativo_profile(self, wikidados_id: str, perfil_frota: str, base_cerca_id: str) -> dict[str, Any] | None:
