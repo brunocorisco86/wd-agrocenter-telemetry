@@ -320,6 +320,9 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert manifest.status_code == 200
     assert manifest.json()["start_url"] == "/telemetria/"
     assert client.get("/sw.js").status_code == 200
+    assert client.get("/favicon.svg").status_code == 200
+    assert client.get("/icon-192.png").content.startswith(b"\x89PNG")
+    assert client.get("/icon-512.png").content.startswith(b"\x89PNG")
 
     # 5. Expirado retorna 410 Gone
     repo.vouchers[token]["expires_at"] = datetime.now(timezone.utc) - timedelta(minutes=1)

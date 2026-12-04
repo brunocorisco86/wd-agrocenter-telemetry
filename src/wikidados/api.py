@@ -22,6 +22,7 @@ from .client import WikiDadosClient, WikiDadosError
 from .collector import collect_once
 from .config import Settings, load_settings
 from .exporters import build_kmz, build_xlsx
+from .icons import FAVICON_SVG, build_cvale_icon_png
 from .logging_config import configure_logging
 from .mdm import parse_mtech_csv, parse_mtech_xlsx
 from .web_pages import render_manifest, render_portal_html, render_pwa_html, render_sw_js
@@ -279,6 +280,18 @@ def create_app(
     @app.get("/sw.js", response_class=PlainTextResponse)
     def pwa_service_worker() -> PlainTextResponse:
         return PlainTextResponse(render_sw_js(), media_type="application/javascript")
+
+    @app.get("/favicon.svg")
+    def favicon_svg() -> Response:
+        return Response(content=FAVICON_SVG, media_type="image/svg+xml")
+
+    @app.get("/icon-192.png")
+    def icon_192() -> Response:
+        return Response(content=build_cvale_icon_png(192), media_type="image/png")
+
+    @app.get("/icon-512.png")
+    def icon_512() -> Response:
+        return Response(content=build_cvale_icon_png(512), media_type="image/png")
 
     # --- Autenticação & Usuários (RBAC 3 níveis) ---
 

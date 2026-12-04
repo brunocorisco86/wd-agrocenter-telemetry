@@ -16,7 +16,10 @@ def render_manifest(base_path: str) -> dict[str, object]:
         "display": "standalone",
         "background_color": "#F8FAFC",
         "theme_color": "#0047AB",
-        "icons": [],
+        "icons": [
+            {"src": f"{prefix}/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": f"{prefix}/icon-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
     }
 
 
@@ -37,6 +40,8 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0047AB" />
+  <link rel="icon" type="image/svg+xml" href="{prefix}/favicon.svg" />
+  <link rel="apple-touch-icon" href="{prefix}/icon-192.png" />
   <link rel="manifest" href="{prefix}/manifest.json" />
   <title>C.Vale • Rastreio de Entrega</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -142,6 +147,8 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0047AB">
+<link rel="icon" type="image/svg+xml" href="__BASE_PATH__/favicon.svg">
+<link rel="apple-touch-icon" href="__BASE_PATH__/icon-192.png">
 <link rel="manifest" href="__BASE_PATH__/manifest.json">
 <title>C.Vale • Telemetria &amp; Vouchers</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -487,6 +494,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script>
 const BASE = "__BASE_PATH__";
 const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", peixe_vivo: "#0E7490", suinos: "#7C3AED", abatedouro: "#0F172A", outros: "#64748B" };
@@ -538,8 +546,8 @@ document.querySelectorAll("#profile-filters .chip").forEach(chip => chip.onclick
 
 function initMap() {
   if (map) return;
-  map = L.map("map").setView([-24.28, -53.84], 10);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(map);
+  map = L.map("map", { preferCanvas: true }).setView([-24.28, -53.84], 10);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM", crossOrigin: true }).addTo(map);
   layerGroup = L.layerGroup().addTo(map);
   focusLayer = L.layerGroup().addTo(map);
 }
@@ -671,18 +679,40 @@ function _renderCanvasPng(pts, title, asLine) {
   a.click();
 }
 
-function downloadFleetPng() {
-  const filtered = fleetData.filter(v => activeProfile === "__granja__" ? v.cerca_atual_role === "granja" : (activeProfile === "Todos" || v.perfil_frota === activeProfile));
-  _renderCanvasPng(filtered, `Frota ${activeProfile}`, false);
+async function captureElementPng(elId, filename, fallbackPts, fallbackTitle, asLine) {
+  const el = document.getElementById(elId);
+  if (el && typeof html2canvas === "function") {
+    try {
+      const cvs = await html2canvas(el, { useCORS: true, allowTaint: false, backgroundColor: "#F8FAFC" });
+      const a = document.createElement("a");
+      a.href = cvs.toDataURL("image/png");
+      a.download = `${filename}.png`;
+      a.click();
+      return;
+    } catch (_) {}
+  }
+  _renderCanvasPng(fallbackPts, fallbackTitle, asLine);
 }
 
-function downloadCurrentRoutePng() { _renderCanvasPng(lastRoutePts, lastRouteLabel, true); }
+function downloadFleetPng() {
+  const filtered = fleetData.filter(v => activeProfile === "__granja__" ? v.cerca_atual_role === "granja" : (activeProfile === "Todos" || v.perfil_frota === activeProfile));
+  captureElementPng("map", `frota_${activeProfile}`, filtered, `Frota ${activeProfile}`, false);
+}
+
+function downloadCurrentRoutePng() {
+  captureElementPng("route-map", lastRouteLabel, lastRoutePts, lastRouteLabel, true);
+}
+
+function setQueueFilter(unit) {
+  queueFilter = unit || "Todas";
+  renderQueueSections();
+}
 
 function renderQueueSections() {
   const qOpen = queueData.em_fila || [];
   const qClosed = queueData.historico_saidas || [];
   const units = ["Todas", ...new Set([...qOpen, ...qClosed].map(x => x.cerca_nome).filter(Boolean))];
-  document.getElementById("queue-filters").innerHTML = units.map(u => `<button class="chip ${queueFilter === u ? "active" : ""}" onclick="queueFilter=${JSON.stringify(u)}; renderQueueSections();">${esc(u)}</button>`).join("");
+  document.getElementById("queue-filters").innerHTML = units.map(u => `<button class="chip ${queueFilter === u ? "active" : ""}" data-unit="${esc(u)}" onclick="setQueueFilter(this.dataset.unit)">${esc(u)}</button>`).join("");
 
   const groupRender = (items, isOpen) => {
     const filtered = queueFilter === "Todas" ? items : items.filter(x => x.cerca_nome === queueFilter);
@@ -744,8 +774,8 @@ async function openVehicleRoute(ativoId, placa) {
   document.getElementById("route-kmz-link").href = `${BASE}/api/v1/ativos/${encodeURIComponent(ativoId)}/route.kmz?hours=24`;
   lastRouteLabel = `rota_${placa}`;
   if (!routeMap) {
-    routeMap = L.map("route-map").setView([-24.28, -53.84], 11);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(routeMap);
+    routeMap = L.map("route-map", { preferCanvas: true }).setView([-24.28, -53.84], 11);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM", crossOrigin: true }).addTo(routeMap);
     routeLayer = L.layerGroup().addTo(routeMap);
   }
   setTimeout(() => routeMap.invalidateSize(), 100);
