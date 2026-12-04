@@ -13,7 +13,7 @@ from psycopg.rows import dict_row
 
 from .discovery import compute_cerca_center, extract_label
 
-SCHEMA_SQL_PATH = Path(__file__).resolve().parents[2] / "sql" / "001_init_wikidados.sql"
+SCHEMA_SQL_PATH = Path(__file__).with_name("schema.sql")
 
 
 class PostgresVoucherRepository:
