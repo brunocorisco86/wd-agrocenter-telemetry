@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 import time
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal, Protocol
 
@@ -14,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .auth import create_session_token, has_min_role, hash_password, verify_password, verify_session_token
 from .client import WikiDadosClient, WikiDadosError
+from .collector import collect_once
 from .config import Settings, load_settings
 from .logging_config import configure_logging
 from .web_pages import render_manifest, render_portal_html, render_pwa_html, render_sw_js
@@ -38,6 +41,24 @@ class VoucherRepoProtocol(Protocol):
     def create_user(self, *, username: str, password_hash: str, role: str) -> dict[str, Any]: ...
     def list_users(self) -> list[dict[str, Any]]: ...
     def update_user(self, *, user_id: str, role: str | None = None, ativo: bool | None = None) -> dict[str, Any] | None: ...
+    def list_ativos_all(self) -> list[dict[str, Any]]: ...
+    def update_ativo_profile(self, wikidados_id: str, perfil_frota: str, base_cerca_id: str) -> dict[str, Any] | None: ...
+    def get_latest_fleet_positions(self) -> list[dict[str, Any]]: ...
+    def list_trips(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None: ...
+    def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def get_kpis_summary(self) -> dict[str, Any]: ...
+
+
+class UpdateAtivoProfileRequest(BaseModel):
+    perfil_frota: Literal["racao_frango", "racao_peixe", "aves_vivas", "abatedouro", "outros"]
+    base_cerca_id: str = ""
+
+
+class TripExceptionRequest(BaseModel):
+    excecao_tipo: Literal["", "pernoite_casa", "reparo"]
+    excecao_nota: str = ""
 
 
 class LoginRequest(BaseModel):
@@ -144,7 +165,39 @@ def create_app(
     else:
         db_repo = repo
 
-    app = FastAPI(title="WikiDados Agrocenter Voucher API", version="0.3.0")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):  # pragma: no cover - background loop em produção
+        stop_event = asyncio.Event()
+        task: asyncio.Task[None] | None = None
+
+        async def _collector_loop() -> None:
+            last_prune = 0.0
+            await asyncio.sleep(8)
+            while not stop_event.is_set():
+                try:
+                    await asyncio.to_thread(collect_once, wd_client, db_repo)  # type: ignore[arg-type]
+                    now_m = time.monotonic()
+                    if now_m - last_prune >= 86400:
+                        deleted = await asyncio.to_thread(db_repo.prune_old_records)  # type: ignore[attr-defined]
+                        logger.info("daily_prune_done", extra={"deleted": deleted})
+                        last_prune = now_m
+                except Exception as exc:
+                    logger.error("collector_loop_error", extra={"error": str(exc)})
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=300.0)
+                except asyncio.TimeoutError:
+                    continue
+
+        if repo is None:
+            task = asyncio.create_task(_collector_loop())
+        try:
+            yield
+        finally:
+            stop_event.set()
+            if task:
+                task.cancel()
+
+    app = FastAPI(title="WikiDados Agrocenter Voucher & Telemetry API", version="0.4.0", lifespan=lifespan)
 
     def _current_user(request: Request) -> dict[str, Any]:
         token = request.cookies.get(SESSION_COOKIE, "")
@@ -250,6 +303,57 @@ def create_app(
     def get_catalogs(request: Request) -> dict[str, Any]:
         _require_role(request, "user")
         return {"ativos": db_repo.list_ativos(), "cercas": db_repo.list_cercas()}
+
+    @app.get("/api/v1/ativos/all")
+    def list_ativos_all(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.list_ativos_all()
+
+    @app.patch("/api/v1/ativos/{wikidados_id}")
+    def update_ativo_profile(wikidados_id: str, body: UpdateAtivoProfileRequest, request: Request) -> dict[str, Any]:
+        _require_role(request, "supervisor")
+        updated = db_repo.update_ativo_profile(wikidados_id, body.perfil_frota, body.base_cerca_id)
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ativo não encontrado")
+        return updated
+
+    @app.get("/api/v1/fleet/positions")
+    def get_fleet_positions(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.get_latest_fleet_positions()
+
+    @app.get("/api/v1/trips")
+    def get_trips(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.list_trips()
+
+    @app.patch("/api/v1/trips/{trip_id}/exception")
+    def update_trip_exception(trip_id: str, body: TripExceptionRequest, request: Request) -> dict[str, Any]:
+        _require_role(request, "supervisor")
+        updated = db_repo.set_trip_exception(trip_id, body.excecao_tipo, body.excecao_nota)
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Viagem não encontrada")
+        return updated
+
+    @app.get("/api/v1/feed-deliveries")
+    def get_feed_deliveries(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.list_feed_deliveries()
+
+    @app.get("/api/v1/poi-visits")
+    def get_poi_visits(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.list_poi_visits()
+
+    @app.get("/api/v1/kpis")
+    def get_kpis(request: Request) -> dict[str, Any]:
+        _require_role(request, "user")
+        return db_repo.get_kpis_summary()
+
+    @app.post("/api/v1/collector/run")
+    def trigger_collector(request: Request) -> dict[str, Any]:
+        _require_role(request, "supervisor")
+        return collect_once(wd_client, db_repo)  # type: ignore[arg-type]
 
     @app.get("/api/v1/vouchers")
     def list_vouchers(request: Request) -> list[dict[str, Any]]:

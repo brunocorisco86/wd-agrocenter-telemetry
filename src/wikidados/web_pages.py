@@ -1,7 +1,8 @@
-"""Páginas HTML/PWA nativas e leves (Ponytail: zero framework frontend/build)."""
+"""Páginas HTML/PWA Mobile-First na paleta 60/30/10 C.Vale (Branco 60%, Azul Cobalto+Ciano 30%, Ouro Velho 10%)."""
 
 from __future__ import annotations
 
+import html
 import json
 
 
@@ -9,12 +10,12 @@ def render_manifest(base_path: str) -> dict[str, object]:
     prefix = base_path.rstrip("/")
     start_url = f"{prefix}/" if prefix else "/"
     return {
-        "name": "Agrocenter Rastreio · C.Vale",
-        "short_name": "Rastreio",
+        "name": "C.Vale Telemetria & Rastreio",
+        "short_name": "C.Vale Frota",
         "start_url": start_url,
         "display": "standalone",
-        "background_color": "#f6f8f6",
-        "theme_color": "#1d7a46",
+        "background_color": "#F8FAFC",
+        "theme_color": "#0047AB",
         "icons": [],
     }
 
@@ -34,29 +35,29 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#1d7a46" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0047AB" />
   <link rel="manifest" href="{prefix}/manifest.json" />
-  <title>Rastreio de Entrega · Agrocenter C.Vale</title>
+  <title>C.Vale • Rastreio de Entrega</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * {{ box-sizing: border-box; }}
-    body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f6f8f6; color: #1b2a1f; }}
-    header {{ background: #1d7a46; color: #fff; padding: 0.9rem 1rem; display: flex; justify-content: space-between; align-items: center; }}
+    body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #F8FAFC; color: #0F172A; }}
+    header {{ background: #0047AB; color: #FFF; padding: 0.9rem 1rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #D4A017; }}
     header h1 {{ margin: 0; font-size: 1.05rem; }}
-    .badge {{ background: rgba(255,255,255,0.2); padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; }}
-    #map {{ width: 100%; height: 55vh; min-height: 280px; background: #e5ebe6; }}
+    .badge {{ background: #00A8E8; color: #0F172A; padding: 0.25rem 0.7rem; border-radius: 999px; font-size: 0.78rem; font-weight: 800; text-transform: uppercase; }}
+    #map {{ width: 100%; height: 54dvh; min-height: 280px; background: #E2E8F0; }}
     .panel {{ max-width: 720px; margin: 1rem auto; padding: 0 1rem; }}
-    .card {{ background: #fff; border: 1px solid #dce5de; border-radius: 12px; padding: 1rem; }}
-    .row {{ display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.35rem 0; border-bottom: 1px solid #eef2ef; font-size: 0.95rem; }}
+    .card {{ background: #FFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 1rem; box-shadow: 0 1px 3px rgba(15,23,42,.06); }}
+    .row {{ display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.45rem 0; border-bottom: 1px solid #F1F5F9; font-size: 0.95rem; }}
     .row:last-child {{ border-bottom: none; }}
-    .muted {{ color: #5a6b5e; }}
-    .expired {{ background: #fef3c7; color: #78350f; padding: 1rem; border-radius: 12px; font-weight: 600; text-align: center; }}
+    .muted {{ color: #475569; }}
+    .expired {{ background: #FEF3C7; color: #B8860B; padding: 1rem; border-radius: 12px; font-weight: 700; text-align: center; border: 1px solid #D4A017; }}
   </style>
 </head>
 <body>
   <header>
-    <h1>Agrocenter · Rastreio</h1>
+    <h1>C.Vale • Rastreio</h1>
     <span id="status-badge" class="badge">Carregando...</span>
   </header>
   <div id="map"></div>
@@ -107,7 +108,7 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
           document.getElementById('velocidade').textContent = Math.round(velocidade || 0) + ' km/h';
           document.getElementById('atualizado').textContent = recebida_em ? new Date(recebida_em).toLocaleTimeString('pt-BR') : '-';
           if (!marker) {{
-            marker = L.marker([lat, lng]).addTo(map);
+            marker = L.circleMarker([lat, lng], {{ radius: 9, color: '#FFF', weight: 2, fillColor: '#0047AB', fillOpacity: 0.95 }}).addTo(map);
             map.setView([lat, lng], 13);
           }} else {{
             marker.setLatLng([lat, lng]);
@@ -125,279 +126,367 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
 </html>"""
 
 
-def render_portal_html(base_path: str) -> str:
-    prefix = base_path.rstrip("/")
-    prefix_json = json.dumps(prefix)
-    return f"""<!DOCTYPE html>
+def render_portal_html(base_path: str = "") -> str:
+    safe_base = html.escape(base_path.rstrip("/"), quote=True)
+    return _PORTAL_TEMPLATE.replace("__BASE_PATH__", safe_base)
+
+
+_PORTAL_TEMPLATE = """<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="manifest" href="{prefix}/manifest.json" />
-  <title>Telemetria &amp; Vouchers · Agrocenter C.Vale</title>
-  <style>
-    * {{ box-sizing: border-box; }}
-    body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f6f8f6; color: #1b2a1f; }}
-    header {{ background: #1d7a46; color: #fff; padding: 0.9rem 1.25rem; display: flex; justify-content: space-between; align-items: center; }}
-    header h1 {{ margin: 0; font-size: 1.1rem; }}
-    main {{ max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; display: grid; gap: 1rem; }}
-    .card {{ background: #fff; border: 1px solid #dce5de; border-radius: 12px; padding: 1.25rem; }}
-    h2 {{ margin: 0 0 0.9rem; font-size: 1.1rem; }}
-    label {{ display: block; font-size: 0.85rem; font-weight: 600; margin: 0.6rem 0 0.25rem; }}
-    input, select {{ width: 100%; padding: 0.55rem 0.7rem; border: 1px solid #cbd5cd; border-radius: 8px; font-size: 0.95rem; }}
-    button {{ background: #1d7a46; color: #fff; border: none; border-radius: 8px; padding: 0.6rem 1rem; font-weight: 600; cursor: pointer; margin-top: 0.8rem; }}
-    button.secondary {{ background: #475569; }}
-    .grid-2 {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 0.9rem; }}
-    th, td {{ text-align: left; padding: 0.5rem; border-bottom: 1px solid #eef2ef; }}
-    .msg {{ margin-top: 0.6rem; font-size: 0.9rem; font-weight: 600; }}
-    .role-pill {{ background: rgba(255,255,255,0.2); padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.8rem; }}
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0047AB">
+<link rel="manifest" href="__BASE_PATH__/manifest.json">
+<title>C.Vale • Telemetria &amp; Vouchers</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --bg: #F8FAFC; --surface: #FFFFFF; --text: #0F172A; --muted: #475569; --border: #E2E8F0;
+    --cobalt: #0047AB; --cyan: #00A8E8; --gold: #D4A017; --gold-dark: #B8860B;
+    --nav-h: 64px; --radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding-bottom: calc(var(--nav-h) + 16px); }
+  .topbar { background: var(--cobalt); color: #FFF; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 900; border-bottom: 3px solid var(--gold); }
+  .topbar h1 { font-size: 1.05rem; font-weight: 700; }
+  .topbar small { color: #E0F2FE; font-size: .75rem; display: block; }
+  .nav-tabs { position: fixed; bottom: 0; left: 0; right: 0; height: var(--nav-h); background: var(--surface); border-top: 2px solid var(--border); display: none; z-index: 1000; }
+  .nav-btn { flex: 1; min-height: 44px; min-width: 44px; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; }
+  .nav-btn.active { color: var(--cobalt); border-top: 3px solid var(--gold); background: #F0F7FF; }
+  .container { max-width: 1280px; margin: 0 auto; padding: 12px; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  .card h2 { font-size: 1rem; color: var(--cobalt); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .kpi { border-left: 4px solid var(--gold); }
+  .kpi-val { font-size: 1.75rem; font-weight: 800; color: var(--text); margin: 4px 0; }
+  .kpi-sub { font-size: .8rem; color: var(--gold-dark); font-weight: 600; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 8px; }
+  .chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--cobalt); background: var(--surface); color: var(--cobalt); font-weight: 600; font-size: .82rem; white-space: nowrap; cursor: pointer; }
+  .chip.active { background: var(--cobalt); color: #FFF; }
+  #map { width: 100%; height: calc(100dvh - 245px); min-height: 360px; border-radius: var(--radius); border: 1px solid var(--border); z-index: 1; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: .78rem; color: var(--muted); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+  .btn { min-height: 44px; padding: 0 14px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; font-size: .85rem; }
+  .btn-primary { background: var(--cobalt); color: #FFF; }
+  .btn-cyan { background: var(--cyan); color: #0F172A; }
+  .btn-gold { background: var(--gold); color: #FFF; }
+  .btn-sm { min-height: 34px; padding: 4px 10px; font-size: .76rem; }
+  .form-row { display: grid; gap: 8px; margin-bottom: 10px; }
+  label { font-size: .82rem; font-weight: 600; color: var(--muted); }
+  input, select { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: .9rem; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--cobalt); font-weight: 700; background: var(--bg); }
+  .list-item { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge { padding: 3px 8px; border-radius: 6px; font-size: .74rem; font-weight: 700; background: #E0F2FE; color: var(--cobalt); }
+  .badge-warn { background: #FEF3C7; color: var(--gold-dark); }
+  .msg { font-size: .85rem; font-weight: 600; color: var(--cobalt); margin-top: 6px; }
+  @media (min-width: 768px) {
+    body { padding-bottom: 24px; }
+    .nav-tabs { position: sticky; top: 61px; height: auto; border-top: 0; border-bottom: 2px solid var(--border); padding: 0 16px; }
+    .nav-btn { flex: 0 0 auto; flex-direction: row; padding: 10px 18px; font-size: .9rem; gap: 6px; }
+    .nav-btn.active { border-top: 0; border-bottom: 3px solid var(--gold); }
+    .grid-2 { grid-template-columns: repeat(2, 1fr); }
+    .grid-4 { grid-template-columns: repeat(4, 1fr); }
+    #map { height: calc(100vh - 220px); }
+  }
+</style>
 </head>
 <body>
-  <header>
-    <h1>Agrocenter · Telemetria &amp; Vouchers</h1>
-    <div id="user-bar" style="display:none; gap:0.6rem; align-items:center;">
-      <span id="user-info" class="role-pill"></span>
-      <button class="secondary" style="margin:0; padding:0.35rem 0.7rem;" onclick="logout()">Sair</button>
-    </div>
-  </header>
+<header class="topbar">
+  <div><h1>C.Vale • Telemetria &amp; Vouchers</h1><small id="sync-status">Acesso restrito</small></div>
+  <div id="header-actions" style="display:none; gap:8px; align-items:center;">
+    <button class="btn btn-cyan" onclick="refreshAll()">Atualizar</button>
+    <button class="btn btn-gold" onclick="logout()">Sair</button>
+  </div>
+</header>
 
-  <main>
-    <!-- Login -->
-    <section id="login-card" class="card" style="max-width:420px; margin:2rem auto; width:100%;">
-      <h2>Acesso Restrito</h2>
-      <form onsubmit="doLogin(event)">
-        <label for="usr">Usuário</label>
-        <input id="usr" autocomplete="username" required />
-        <label for="pwd">Senha</label>
-        <input id="pwd" type="password" autocomplete="current-password" required />
-        <button type="submit">Entrar</button>
-        <div id="login-msg" class="msg"></div>
-      </form>
+<nav id="nav-tabs" class="nav-tabs" aria-label="Navegação principal">
+  <button class="nav-btn active" data-tab="mapa"><span>🗺️</span>Mapa</button>
+  <button class="nav-btn" data-tab="dashboards"><span>📊</span>Dashboards</button>
+  <button class="nav-btn" data-tab="kpis"><span>⚡</span>KPIs</button>
+  <button class="nav-btn" data-tab="vouchers"><span>🎫</span>Vouchers</button>
+  <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none;"><span>⚙️</span>Admin</button>
+</nav>
+
+<main class="container">
+  <section id="login-card" class="card" style="max-width:420px; margin:2rem auto;">
+    <h2>Acesso C.Vale</h2>
+    <form onsubmit="doLogin(event)" class="form-row">
+      <label for="usr">Usuário</label>
+      <input id="usr" autocomplete="username" required>
+      <label for="pwd">Senha</label>
+      <input id="pwd" type="password" autocomplete="current-password" required>
+      <button class="btn btn-primary" type="submit">Entrar</button>
+      <div id="login-msg" class="msg"></div>
+    </form>
+  </section>
+
+  <div id="app" style="display:none;">
+    <section id="tab-mapa" class="view active">
+      <div class="card">
+        <h2>
+          <span>Frota em Tempo Real (5 min)</span>
+          <button id="btn-collect-now" class="btn btn-cyan btn-sm" style="display:none;" onclick="collectNow()">Coletar Agora</button>
+        </h2>
+        <div class="chips" id="profile-filters">
+          <button class="chip active" data-profile="Todos">Todos</button>
+          <button class="chip" data-profile="racao_frango">Ração Frango</button>
+          <button class="chip" data-profile="racao_peixe">Ração Peixe</button>
+          <button class="chip" data-profile="aves_vivas">Aves Vivas</button>
+          <button class="chip" data-profile="abatedouro">Abatedouro</button>
+        </div>
+        <div id="map"></div>
+        <div class="legend">
+          <span><i class="dot" style="background:#0047AB"></i>Ração Frango (Fáb. 2)</span>
+          <span><i class="dot" style="background:#00A8E8"></i>Ração Peixe (Fáb. 3)</span>
+          <span><i class="dot" style="background:#D4A017"></i>Aves Vivas</span>
+          <span><i class="dot" style="background:#0F172A"></i>Abatedouro / Outros</span>
+        </div>
+      </div>
     </section>
 
-    <!-- Painel autenticado -->
-    <div id="app" style="display:none; gap:1rem;">
-      <!-- Supervisor / Admin: Emitir Voucher -->
-      <section id="supervisor-card" class="card" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-          <h2 style="margin:0;">Emitir Voucher de Rastreio</h2>
-          <button class="secondary" style="margin:0;" onclick="syncCatalogs()">Sincronizar Frota/Cercas</button>
+    <section id="tab-dashboards" class="view">
+      <div class="grid grid-2">
+        <div class="card"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><div id="list-deliveries"></div></div>
+        <div class="card"><h2>Viagens (Balança a Balança)</h2><div id="list-trips"></div></div>
+        <div class="card"><h2>Visitas a POI (Posto / Borracharia / Lavador)</h2><div id="list-pois"></div></div>
+      </div>
+    </section>
+
+    <section id="tab-kpis" class="view">
+      <div class="grid grid-4">
+        <div class="card kpi"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (24h ativo)</div></div>
+        <div class="card kpi"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas (24h)</div></div>
+        <div class="card kpi"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Celular / Vel. / Lenta (24h)</div></div>
+        <div class="card kpi"><h2>Km Rodado (7d)</h2><div class="kpi-val" id="kpi-km">--</div><div class="kpi-sub">Total consolidado</div></div>
+      </div>
+      <div class="card" style="margin-top:12px;">
+        <h2>Detalhamento por Categoria de Evento (24h)</h2>
+        <div id="kpi-events-detail"></div>
+      </div>
+    </section>
+
+    <section id="tab-vouchers" class="view">
+      <div class="grid grid-2">
+        <div class="card" id="voucher-create-card" style="display:none;">
+          <h2>
+            <span>Emitir Voucher de Rastreio</span>
+            <button class="btn btn-cyan btn-sm" onclick="syncCatalogs()">Sincronizar Frota/Cercas</button>
+          </h2>
+          <form onsubmit="createVoucher(event)" class="form-row">
+            <label for="ativo">Caminhão</label><select id="ativo" required></select>
+            <label for="origem">Origem (Fábrica)</label><select id="origem" required></select>
+            <label for="destino">Destino (Granja)</label><select id="destino" required></select>
+            <label for="data-exec">Data de Execução</label><input id="data-exec" type="date" required>
+            <button class="btn btn-gold" type="submit">Gerar Voucher</button>
+            <div id="voucher-msg" class="msg"></div>
+          </form>
         </div>
-        <form onsubmit="createVoucher(event)">
-          <div class="grid-2">
-            <div>
-              <label for="ativo">Caminhão</label>
-              <select id="ativo" required></select>
-            </div>
-            <div>
-              <label for="origem">Origem (Fábrica)</label>
-              <select id="origem" required></select>
-            </div>
-            <div>
-              <label for="destino">Destino (Granja)</label>
-              <select id="destino" required></select>
-            </div>
-            <div>
-              <label for="data-exec">Data de Execução</label>
-              <input id="data-exec" type="date" required />
-            </div>
-          </div>
-          <button type="submit">Gerar Voucher</button>
-          <div id="voucher-msg" class="msg"></div>
-        </form>
-      </section>
+        <div class="card">
+          <h2>Vouchers Recentes</h2>
+          <div class="table-wrap"><table><thead><tr><th>Placa</th><th>Rota</th><th>Data</th><th>Status</th><th>PWA</th></tr></thead><tbody id="vouchers-body"></tbody></table></div>
+        </div>
+      </div>
+    </section>
 
-      <!-- User / Supervisor / Admin: Lista de Vouchers -->
-      <section class="card">
-        <h2>Entregas &amp; Vouchers Recentes</h2>
-        <table>
-          <thead><tr><th>Placa</th><th>Origem &rarr; Destino</th><th>Data</th><th>Status</th><th>Link Produtor</th></tr></thead>
-          <tbody id="vouchers-body"></tbody>
-        </table>
-      </section>
+    <section id="tab-admin" class="view">
+      <div class="grid grid-2">
+        <div class="card">
+          <h2>Gestão de Usuários (RBAC 3 Níveis)</h2>
+          <form onsubmit="createUser(event)" class="form-row">
+            <input id="new-usr" placeholder="Usuário" required>
+            <input id="new-pwd" type="password" placeholder="Senha (mín 6)" minlength="6" required>
+            <select id="new-role"><option value="user">user (consulta)</option><option value="supervisor">supervisor (expedição)</option><option value="admin">admin (total)</option></select>
+            <button class="btn btn-primary" type="submit">Criar Usuário</button>
+            <div id="admin-msg" class="msg"></div>
+          </form>
+          <div id="list-users"></div>
+        </div>
+        <div class="card">
+          <h2>Perfil &amp; Base dos Caminhões (Fábrica 2 / 3)</h2>
+          <div id="list-trucks-admin" style="max-height:420px; overflow:auto;"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
 
-      <!-- Admin: Gestão de Usuários -->
-      <section id="admin-card" class="card" style="display:none;">
-        <h2>Administração de Usuários (RBAC)</h2>
-        <form onsubmit="createUser(event)" class="grid-2">
-          <div><label for="new-usr">Novo Usuário</label><input id="new-usr" required /></div>
-          <div><label for="new-pwd">Senha (min 6)</label><input id="new-pwd" type="password" minlength="6" required /></div>
-          <div>
-            <label for="new-role">Nível</label>
-            <select id="new-role">
-              <option value="user">user (consulta)</option>
-              <option value="supervisor">supervisor (expedição)</option>
-              <option value="admin">admin (total)</option>
-            </select>
-          </div>
-          <div style="display:flex; align-items:end;"><button type="submit" style="width:100%;">Criar Usuário</button></div>
-        </form>
-        <div id="admin-msg" class="msg"></div>
-        <table style="margin-top:0.8rem;">
-          <thead><tr><th>Usuário</th><th>Nível</th><th>Ativo</th></tr></thead>
-          <tbody id="users-body"></tbody>
-        </table>
-      </section>
-    </div>
-  </main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const BASE = "__BASE_PATH__";
+const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", abatedouro: "#0F172A", outros: "#64748B" };
+let map, layerGroup, fleetData = [], activeProfile = "Todos", CURRENT_USER = null;
 
-  <script>
-    const BASE = {prefix_json};
-    let CURRENT_USER = null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(path, opts = {}) {
+  const r = await fetch(`${BASE}${path}`, { credentials: "same-origin", headers: {"Content-Type": "application/json", ...(opts.headers || {})}, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+  return data;
+}
 
-    async function api(path, opts = {{}}) {{
-      const resp = await fetch(BASE + path, {{
-        credentials: 'same-origin',
-        headers: {{ 'Content-Type': 'application/json', ...(opts.headers || {{}}) }},
-        ...opts,
-      }});
-      const data = await resp.json().catch(() => ({{}}));
-      if (!resp.ok) throw new Error(data.detail || ('HTTP ' + resp.status));
-      return data;
-    }}
+document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
+  document.querySelectorAll(".nav-btn, .view").forEach(el => el.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+  if (btn.dataset.tab === "mapa" && map) setTimeout(() => map.invalidateSize(), 120);
+});
 
-    async function boot() {{
-      try {{
-        CURRENT_USER = await api('/api/v1/auth/me');
-        showApp();
-      }} catch (_) {{
-        document.getElementById('login-card').style.display = 'block';
-        document.getElementById('app').style.display = 'none';
-        document.getElementById('user-bar').style.display = 'none';
-      }}
-    }}
+document.querySelectorAll("#profile-filters .chip").forEach(chip => chip.onclick = () => {
+  document.querySelectorAll("#profile-filters .chip").forEach(c => c.classList.remove("active"));
+  chip.classList.add("active");
+  activeProfile = chip.dataset.profile;
+  renderMarkers();
+});
 
-    async function doLogin(e) {{
-      e.preventDefault();
-      const msg = document.getElementById('login-msg');
-      msg.textContent = '';
-      try {{
-        CURRENT_USER = await api('/api/v1/auth/login', {{
-          method: 'POST',
-          body: JSON.stringify({{
-            username: document.getElementById('usr').value,
-            password: document.getElementById('pwd').value,
-          }}),
-        }});
-        showApp();
-      }} catch (err) {{
-        msg.textContent = err.message;
-      }}
-    }}
+function initMap() {
+  if (map) return;
+  map = L.map("map").setView([-24.28, -53.84], 10);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(map);
+  layerGroup = L.layerGroup().addTo(map);
+}
 
-    async function logout() {{
-      await api('/api/v1/auth/logout', {{ method: 'POST' }});
-      location.reload();
-    }}
+function renderMarkers() {
+  if (!layerGroup) return;
+  layerGroup.clearLayers();
+  fleetData.filter(v => activeProfile === "Todos" || v.perfil_frota === activeProfile).forEach(v => {
+    if (v.lat == null || v.lng == null) return;
+    L.circleMarker([v.lat, v.lng], { radius: 8, color: "#FFF", weight: 2, fillColor: COLORS[v.perfil_frota] || COLORS.outros, fillOpacity: .95 })
+      .bindPopup(`<b>${esc(v.placa)}</b><br>${esc(v.perfil_frota)} • ${Math.round(v.velocidade || 0)} km/h<br>Cerca: ${esc(v.cerca_atual_nome || "Em rota")}<br>GPS: ${esc(v.data_hora_gps)}`)
+      .addTo(layerGroup);
+  });
+}
 
-    async function showApp() {{
-      document.getElementById('login-card').style.display = 'none';
-      document.getElementById('app').style.display = 'grid';
-      document.getElementById('user-bar').style.display = 'flex';
-      document.getElementById('user-info').textContent = CURRENT_USER.username + ' (' + CURRENT_USER.role + ')';
-      document.getElementById('data-exec').value = new Date().toISOString().slice(0, 10);
+async function boot() {
+  try {
+    CURRENT_USER = await api("/api/v1/auth/me");
+    showApp();
+  } catch {
+    document.getElementById("login-card").style.display = "block";
+  }
+}
 
-      const isSup = CURRENT_USER.role === 'supervisor' || CURRENT_USER.role === 'admin';
-      const isAdm = CURRENT_USER.role === 'admin';
-      document.getElementById('supervisor-card').style.display = isSup ? 'block' : 'none';
-      document.getElementById('admin-card').style.display = isAdm ? 'block' : 'none';
+async function doLogin(e) {
+  e.preventDefault();
+  const msg = document.getElementById("login-msg");
+  msg.textContent = "";
+  try {
+    CURRENT_USER = await api("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username: document.getElementById("usr").value, password: document.getElementById("pwd").value }) });
+    showApp();
+  } catch (err) { msg.textContent = err.message; }
+}
 
-      await loadVouchers();
-      if (isSup) await loadCatalogs();
-      if (isAdm) await loadUsers();
-    }}
+async function logout() { await api("/api/v1/auth/logout", { method: "POST" }); location.reload(); }
 
-    async function loadVouchers() {{
-      const list = await api('/api/v1/vouchers');
-      const tbody = document.getElementById('vouchers-body');
-      tbody.innerHTML = list.map(v => `
-        <tr>
-          <td>${{v.ativo_placa || '-'}}</td>
-          <td>${{v.origem_nome}} &rarr; ${{v.destino_nome}}</td>
-          <td>${{v.data_execucao}}</td>
-          <td>${{v.status}}</td>
-          <td><a href="${{BASE}}/r/${{v.voucher_token}}" target="_blank">Abrir PWA</a></td>
-        </tr>
-      `).join('');
-    }}
+function showApp() {
+  const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
+  const isAdm = CURRENT_USER.role === "admin";
+  document.getElementById("login-card").style.display = "none";
+  document.getElementById("app").style.display = "block";
+  document.getElementById("nav-tabs").style.display = "flex";
+  document.getElementById("header-actions").style.display = "flex";
+  document.getElementById("voucher-create-card").style.display = isSup ? "block" : "none";
+  document.getElementById("btn-collect-now").style.display = isSup ? "inline-block" : "none";
+  document.getElementById("nav-admin-btn").style.display = isAdm ? "flex" : "none";
+  document.getElementById("data-exec").value = new Date().toISOString().slice(0, 10);
+  initMap();
+  refreshAll();
+}
 
-    async function loadCatalogs() {{
-      const data = await api('/api/v1/catalogs');
-      document.getElementById('ativo').innerHTML = data.ativos.map(a =>
-        `<option value="${{a.wikidados_id}}">${{a.placa}} - ${{a.descricao}}</option>`
-      ).join('');
-      const fabricas = data.cercas.filter(c => (c.categoria || '').includes('FABRICA'));
-      const granjas = data.cercas.filter(c => (c.categoria || '').includes('AVICULTURA'));
-      document.getElementById('origem').innerHTML = (fabricas.length ? fabricas : data.cercas).map(c =>
-        `<option value="${{c.wikidados_id}}">${{c.nome}}</option>`
-      ).join('');
-      document.getElementById('destino').innerHTML = (granjas.length ? granjas : data.cercas).map(c =>
-        `<option value="${{c.wikidados_id}}">${{c.nome}}</option>`
-      ).join('');
-    }}
+async function loadFleet() {
+  try {
+    fleetData = await api("/api/v1/fleet/positions");
+    renderMarkers();
+    document.getElementById("sync-status").textContent = `${CURRENT_USER.username} (${CURRENT_USER.role}) • ${fleetData.length} veículos • ${new Date().toLocaleTimeString("pt-BR")}`;
+  } catch { document.getElementById("sync-status").textContent = "Erro ao carregar mapa"; }
+}
 
-    async function syncCatalogs() {{
-      const msg = document.getElementById('voucher-msg');
-      msg.textContent = 'Sincronizando...';
-      try {{
-        const res = await api('/api/v1/sync', {{ method: 'POST' }});
-        msg.textContent = `Sincronizado: ${{res.ativos_sincronizados}} ativos, ${{res.cercas_sincronizadas}} cercas.`;
-        await loadCatalogs();
-      }} catch (err) {{
-        msg.textContent = err.message;
-      }}
-    }}
+async function collectNow() {
+  await api("/api/v1/collector/run", { method: "POST" });
+  refreshAll();
+}
 
-    async function createVoucher(e) {{
-      e.preventDefault();
-      const msg = document.getElementById('voucher-msg');
-      msg.textContent = 'Gerando voucher...';
-      try {{
-        const res = await api('/api/v1/vouchers', {{
-          method: 'POST',
-          body: JSON.stringify({{
-            ativo_wikidados_id: document.getElementById('ativo').value,
-            cerca_origem_id: document.getElementById('origem').value,
-            cerca_destino_id: document.getElementById('destino').value,
-            data_execucao: document.getElementById('data-exec').value,
-          }}),
-        }});
-        msg.innerHTML = `Voucher criado! Link Pub/Sub: <a href="${{res.tracking_url}}" target="_blank">${{res.tracking_url}}</a>`;
-        await loadVouchers();
-      }} catch (err) {{
-        msg.textContent = err.message;
-      }}
-    }}
+async function loadDashboards() {
+  const [deliv, trips, pois] = await Promise.all([api("/api/v1/feed-deliveries"), api("/api/v1/trips"), api("/api/v1/poi-visits")].map(p => p.catch(() => [])));
+  document.getElementById("list-deliveries").innerHTML = deliv.map(d => `<div class="list-item"><div><b>${esc(d.placa)}</b> • ${esc(d.granja_nome)}</div><span class="badge">${esc(d.permanencia_min)} min</span></div>`).join("") || "<small>Sem entregas registradas</small>";
+  const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
+  document.getElementById("list-trips").innerHTML = trips.map(t => `<div class="list-item"><div><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(t.id)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(t.id)}','reparo')">Reparo</button></div>` : ""}</div>`).join("") || "<small>Sem viagens registradas</small>";
+  document.getElementById("list-pois").innerHTML = pois.map(p => `<div class="list-item"><div><b>${esc(p.placa)}</b> • ${esc(p.cerca_nome)}</div><span class="badge badge-warn">${esc(p.cerca_categoria)}</span></div>`).join("") || "<small>Sem visitas a POI</small>";
+}
 
-    async function loadUsers() {{
-      const users = await api('/api/v1/users');
-      document.getElementById('users-body').innerHTML = users.map(u => `
-        <tr><td>${{u.username}}</td><td>${{u.role}}</td><td>${{u.ativo ? 'Sim' : 'Não'}}</td></tr>
-      `).join('');
-    }}
+async function classifyTrip(id, excecao_tipo) {
+  await api(`/api/v1/trips/${encodeURIComponent(id)}/exception`, { method: "PATCH", body: JSON.stringify({ excecao_tipo }) });
+  loadDashboards();
+}
 
-    async function createUser(e) {{
-      e.preventDefault();
-      const msg = document.getElementById('admin-msg');
-      try {{
-        await api('/api/v1/users', {{
-          method: 'POST',
-          body: JSON.stringify({{
-            username: document.getElementById('new-usr').value,
-            password: document.getElementById('new-pwd').value,
-            role: document.getElementById('new-role').value,
-          }}),
-        }});
-        msg.textContent = 'Usuário criado.';
-        await loadUsers();
-      }} catch (err) {{
-        msg.textContent = err.message;
-      }}
-    }}
+async function loadKpis() {
+  const k = await api("/api/v1/kpis").catch(() => ({}));
+  document.getElementById("kpi-speed").textContent = k.velocidade_media_kmh ?? "--";
+  document.getElementById("kpi-brake").textContent = k.frenagem_brusca_aves_24h ?? "--";
+  document.getElementById("kpi-sec").textContent = k.eventos_seguranca_24h ?? "--";
+  document.getElementById("kpi-km").textContent = k.km_rodado_7d ?? "--";
+  const cats = Object.entries(k.eventos_por_categoria_24h || {});
+  document.getElementById("kpi-events-detail").innerHTML = cats.map(([c, q]) => `<div class="list-item"><span>${esc(c)}</span><span class="badge">${esc(q)}</span></div>`).join("") || "<small>Sem eventos nas últimas 24h</small>";
+}
 
-    boot();
-  </script>
+async function loadVouchers() {
+  const rows = await api("/api/v1/vouchers").catch(() => []);
+  document.getElementById("vouchers-body").innerHTML = rows.map(v => `<tr><td><b>${esc(v.ativo_placa || "-")}</b></td><td>${esc(v.origem_nome)} &rarr; ${esc(v.destino_nome)}</td><td>${esc(v.data_execucao)}</td><td><span class="badge">${esc(v.status)}</span></td><td><a href="${BASE}/r/${esc(v.voucher_token)}" target="_blank">Abrir</a></td></tr>`).join("");
+  if (CURRENT_USER.role !== "user") {
+    const data = await api("/api/v1/catalogs").catch(() => ({ ativos: [], cercas: [] }));
+    document.getElementById("ativo").innerHTML = data.ativos.map(a => `<option value="${esc(a.wikidados_id)}">${esc(a.placa)} - ${esc(a.descricao)}</option>`).join("");
+    const fab = data.cercas.filter(c => (c.categoria || "").includes("FABRICA"));
+    const gra = data.cercas.filter(c => (c.categoria || "").includes("AVICULTURA"));
+    document.getElementById("origem").innerHTML = (fab.length ? fab : data.cercas).map(c => `<option value="${esc(c.wikidados_id)}">${esc(c.nome)}</option>`).join("");
+    document.getElementById("destino").innerHTML = (gra.length ? gra : data.cercas).map(c => `<option value="${esc(c.wikidados_id)}">${esc(c.nome)}</option>`).join("");
+  }
+}
+
+async function syncCatalogs() {
+  const msg = document.getElementById("voucher-msg");
+  msg.textContent = "Sincronizando...";
+  const res = await api("/api/v1/sync", { method: "POST" });
+  msg.textContent = `Sincronizado: ${res.ativos_sincronizados} ativos, ${res.cercas_sincronizadas} cercas.`;
+  loadVouchers();
+}
+
+async function createVoucher(e) {
+  e.preventDefault();
+  const msg = document.getElementById("voucher-msg");
+  try {
+    const res = await api("/api/v1/vouchers", { method: "POST", body: JSON.stringify({ ativo_wikidados_id: document.getElementById("ativo").value, cerca_origem_id: document.getElementById("origem").value, cerca_destino_id: document.getElementById("destino").value, data_execucao: document.getElementById("data-exec").value }) });
+    msg.innerHTML = `Voucher: <a href="${esc(res.tracking_url)}" target="_blank">${esc(res.tracking_url)}</a>`;
+    loadVouchers();
+  } catch (err) { msg.textContent = err.message; }
+}
+
+async function loadAdmin() {
+  if (CURRENT_USER.role !== "admin") return;
+  const [users, trucks] = await Promise.all([api("/api/v1/users"), api("/api/v1/ativos/all")].map(p => p.catch(() => [])));
+  document.getElementById("list-users").innerHTML = users.map(u => `<div class="list-item"><span>${esc(u.username)}</span><span class="badge">${esc(u.role)}</span></div>`).join("");
+  document.getElementById("list-trucks-admin").innerHTML = trucks.map(t => `<div class="list-item"><b>${esc(t.placa)}</b><select onchange="updateTruck('${esc(t.wikidados_id)}',this.value,'${esc(t.base_cerca_id)}')"><option ${t.perfil_frota==="outros"?"selected":""} value="outros">outros</option><option ${t.perfil_frota==="racao_frango"?"selected":""} value="racao_frango">racao_frango</option><option ${t.perfil_frota==="racao_peixe"?"selected":""} value="racao_peixe">racao_peixe</option><option ${t.perfil_frota==="aves_vivas"?"selected":""} value="aves_vivas">aves_vivas</option><option ${t.perfil_frota==="abatedouro"?"selected":""} value="abatedouro">abatedouro</option></select><select onchange="updateTruck('${esc(t.wikidados_id)}','${esc(t.perfil_frota)}',this.value)"><option value="">Sem base</option><option ${t.base_cerca_id==="Fábrica 2"?"selected":""}>Fábrica 2</option><option ${t.base_cerca_id==="Fábrica 3"?"selected":""}>Fábrica 3</option></select></div>`).join("");
+}
+
+async function createUser(e) {
+  e.preventDefault();
+  const msg = document.getElementById("admin-msg");
+  try {
+    await api("/api/v1/users", { method: "POST", body: JSON.stringify({ username: document.getElementById("new-usr").value, password: document.getElementById("new-pwd").value, role: document.getElementById("new-role").value }) });
+    msg.textContent = "Usuário criado.";
+    loadAdmin();
+  } catch (err) { msg.textContent = err.message; }
+}
+
+const updateTruck = (id, perfil_frota, base_cerca_id) => api(`/api/v1/ativos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ perfil_frota, base_cerca_id }) });
+const refreshAll = () => { loadFleet(); loadDashboards(); loadKpis(); loadVouchers(); loadAdmin(); };
+
+boot();
+setInterval(() => { if (CURRENT_USER) loadFleet(); }, 300000);
+</script>
 </body>
 </html>"""

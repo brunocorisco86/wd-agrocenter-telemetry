@@ -162,6 +162,35 @@ class FakeVoucherRepo:
                 return {"id": u["id"], "username": u["username"], "role": u["role"], "ativo": u["ativo"]}
         return None
 
+    def list_ativos_all(self) -> list[dict[str, Any]]:
+        return [{**a, "perfil_frota": "racao_frango", "base_cerca_id": "Fábrica 2"} for a in self.ativos.values()]
+
+    def update_ativo_profile(self, wikidados_id: str, perfil_frota: str, base_cerca_id: str) -> dict[str, Any] | None:
+        a = self.ativos.get(wikidados_id)
+        if not a:
+            return None
+        a["perfil_frota"] = perfil_frota
+        a["base_cerca_id"] = base_cerca_id
+        return {"wikidados_id": wikidados_id, "placa": a["placa"], "perfil_frota": perfil_frota, "base_cerca_id": base_cerca_id}
+
+    def get_latest_fleet_positions(self) -> list[dict[str, Any]]:
+        return [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "lat": -24.28, "lng": -53.84, "velocidade": 45.0, "perfil_frota": "racao_frango"}]
+
+    def list_trips(self, limit: int = 50) -> list[dict[str, Any]]:
+        return [{"id": "trip-1", "placa": "ABC1D23", "origem_nome": "BALANCA 1", "destino_nome": "BALANCA 2", "km_rodado": 22.5, "excecao_tipo": ""}]
+
+    def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None:
+        return {"id": trip_id, "placa": "ABC1D23", "excecao_tipo": excecao_tipo, "excecao_nota": excecao_nota}
+
+    def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]:
+        return [{"id": "del-1", "placa": "ABC1D23", "granja_nome": "N101", "permanencia_min": 14.0}]
+
+    def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]:
+        return [{"placa": "ABC1D23", "cerca_nome": "POSTO C.VALE", "cerca_categoria": "POSTOS DE COMBUSTIVEL"}]
+
+    def get_kpis_summary(self) -> dict[str, Any]:
+        return {"velocidade_media_kmh": 48.2, "km_rodado_7d": 120.5, "frenagem_brusca_aves_24h": 0, "eventos_seguranca_24h": 2, "eventos_por_categoria_24h": {"excesso_velocidade": 2}}
+
 
 def _make_client() -> tuple[TestClient, FakeWikiDadosClient, FakeVoucherRepo]:
     settings = Settings(
@@ -236,3 +265,12 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     # 5. Expirado retorna 410 Gone
     repo.vouchers[token]["expires_at"] = datetime.now(timezone.utc) - timedelta(minutes=1)
     assert client.get(f"/api/v1/vouchers/{token}").status_code == 410
+
+    # 6. Fase 4: Mapa, Dashboards, KPIs e Exceção (usando sessão admin já logada)
+    assert client.get("/api/v1/fleet/positions").json()[0]["placa"] == "ABC1D23"
+    assert client.get("/api/v1/trips").json()[0]["km_rodado"] == 22.5
+    assert client.patch("/api/v1/trips/trip-1/exception", json={"excecao_tipo": "pernoite_casa"}).json()["excecao_tipo"] == "pernoite_casa"
+    assert client.get("/api/v1/feed-deliveries").json()[0]["permanencia_min"] == 14.0
+    assert client.get("/api/v1/poi-visits").json()[0]["cerca_nome"] == "POSTO C.VALE"
+    assert client.get("/api/v1/kpis").json()["velocidade_media_kmh"] == 48.2
+    assert client.patch("/api/v1/ativos/ativo-1", json={"perfil_frota": "racao_peixe", "base_cerca_id": "Fábrica 3"}).json()["perfil_frota"] == "racao_peixe"

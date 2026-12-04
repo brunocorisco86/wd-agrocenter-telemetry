@@ -7,7 +7,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [S
 ## [Unreleased]
 
 ### Added
-- **Segurança & RBAC (3 níveis) + Fase 3 (PWA & Painel Agrocenter):**
+- **Fase 4 (Telemetria Contínua, Dashboards, KPIs, Regras de Balanças/Exceções & Mobile-First C.Vale 60/30/10):**
+  - Camada geoespacial pura (`src/wikidados/geo.py`) com Haversine, Ray-Casting para polígonos e classificação de Balanças vs Zonas Internas vs POIs.
+  - Coletor periódico in-process (`src/wikidados/collector.py`): snapshot a cada 5 min (`POST /ativo/posicao_atual`), eventos `queclink_gv350ceu` a cada 15 min, viagens Balança-a-Balança com km rodado, entregas de ração (`>= 10 min`), gestão de exceções (`pernoite_casa` / `reparo`) e pruning diário dentro do orçamento de 1 GB.
+  - UI Mobile-First C.Vale 60/30/10 (`src/wikidados/web_pages.py`) separada em seções (`Mapa`, `Dashboards`, `KPIs`, `Vouchers`, `Admin`).
+  - Testes unitários em `tests/test_geo.py`, `tests/test_collector.py` e `tests/test_api.py`.
+
+### Segurança & RBAC (3 níveis) + Fase 3 (PWA & Painel Agrocenter)
   - Autenticação stdlib (`src/wikidados/auth.py` com `hashlib.scrypt` + sessão `HMAC-SHA256` em cookie `HttpOnly`) e tabela `wikidados.usuarios`.
   - Controle de permissão em 3 níveis: `user` (consulta entregas), `supervisor` (emite vouchers e sincroniza catálogos) e `admin` (gerencia usuários).
   - PWA leve do produtor (`GET /r/{voucher_token}`, `/manifest.json`, `/sw.js`) com mapa Leaflet e atualização automática leve (15s quando visível).

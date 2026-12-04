@@ -358,3 +358,313 @@ class PostgresVoucherRepository:
                 updated = cur.fetchone()
             conn.commit()
         return updated
+
+    # --- Fase 4: Telemetria, Geocercas, Viagens, Entregas Ração & Pruning (1 GB) ---
+
+    def list_ativos_all(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT wikidados_id, placa, descricao, equipamento_serial, perfil_frota, base_cerca_id, ativo "
+                    "FROM wikidados.ativos WHERE ativo = TRUE ORDER BY placa"
+                )
+                return cur.fetchall()
+
+    def update_ativo_profile(self, wikidados_id: str, perfil_frota: str, base_cerca_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE wikidados.ativos SET perfil_frota = %s, base_cerca_id = %s "
+                    "WHERE wikidados_id = %s RETURNING wikidados_id, placa, perfil_frota, base_cerca_id",
+                    (perfil_frota, base_cerca_id, wikidados_id),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def list_cercas_full(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT wikidados_id, nome, categoria, geo_tipo, geo_json, lat_centro, lng_centro, raio_metros "
+                    "FROM wikidados.cercas"
+                )
+                return cur.fetchall()
+
+    def insert_snapshots(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        sql = """
+            INSERT INTO wikidados.posicoes_snapshot (
+                ativo_wikidados_id, placa, lat, lng, velocidade,
+                cerca_atual_id, cerca_atual_nome, cerca_atual_role, data_hora_gps, captured_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """
+        params = [
+            (
+                r["ativo_wikidados_id"], r["placa"], r["lat"], r["lng"], r["velocidade"],
+                r["cerca_atual_id"], r["cerca_atual_nome"], r["cerca_atual_role"],
+                r["data_hora_gps"], r["captured_at"],
+            )
+            for r in rows
+        ]
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(sql, params)
+            conn.commit()
+        return len(params)
+
+    def get_latest_fleet_positions(self) -> list[dict[str, Any]]:
+        sql = """
+            SELECT DISTINCT ON (s.ativo_wikidados_id)
+                s.ativo_wikidados_id, s.placa, s.lat, s.lng, s.velocidade,
+                s.cerca_atual_nome, s.cerca_atual_role, s.data_hora_gps, s.captured_at,
+                COALESCE(a.perfil_frota, 'outros') AS perfil_frota,
+                COALESCE(a.base_cerca_id, '') AS base_cerca_id
+            FROM wikidados.posicoes_snapshot s
+            LEFT JOIN wikidados.ativos a ON a.wikidados_id = s.ativo_wikidados_id
+            ORDER BY s.ativo_wikidados_id, s.captured_at DESC
+        """
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql)
+                return cur.fetchall()
+
+    def get_open_cerca_event(self, ativo_wikidados_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM wikidados.eventos_cerca "
+                    "WHERE ativo_wikidados_id = %s AND exited_at IS NULL "
+                    "ORDER BY entered_at DESC LIMIT 1",
+                    (ativo_wikidados_id,),
+                )
+                return cur.fetchone()
+
+    def open_cerca_event(self, **kwargs: Any) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO wikidados.eventos_cerca (
+                        ativo_wikidados_id, placa, cerca_wikidados_id, cerca_nome,
+                        cerca_categoria, cerca_role, entered_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        kwargs["ativo_wikidados_id"], kwargs["placa"], kwargs["cerca_wikidados_id"],
+                        kwargs["cerca_nome"], kwargs["cerca_categoria"], kwargs["cerca_role"], kwargs["entered_at"],
+                    ),
+                )
+            conn.commit()
+
+    def close_cerca_event(self, event_id: int, exited_at: datetime, permanencia_min: float) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE wikidados.eventos_cerca SET exited_at = %s, permanencia_min = %s WHERE id = %s",
+                    (exited_at, permanencia_min, event_id),
+                )
+            conn.commit()
+
+    def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
+                    "FROM wikidados.eventos_cerca WHERE cerca_role = 'poi' "
+                    "ORDER BY entered_at DESC LIMIT %s",
+                    (limit,),
+                )
+                return cur.fetchall()
+
+    def get_open_trip(self, ativo_wikidados_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM wikidados.viagens_operacionais "
+                    "WHERE ativo_wikidados_id = %s AND status = 'em_andamento' "
+                    "ORDER BY started_at DESC LIMIT 1",
+                    (ativo_wikidados_id,),
+                )
+                return cur.fetchone()
+
+    def open_trip(self, **kwargs: Any) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO wikidados.viagens_operacionais (
+                        id, ativo_wikidados_id, placa, perfil_frota, origem_cerca_id,
+                        origem_nome, started_at, last_lat, last_lng, status
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'em_andamento')
+                    """,
+                    (
+                        kwargs["id"], kwargs["ativo_wikidados_id"], kwargs["placa"], kwargs["perfil_frota"],
+                        kwargs["origem_cerca_id"], kwargs["origem_nome"], kwargs["started_at"],
+                        kwargs["last_lat"], kwargs["last_lng"],
+                    ),
+                )
+            conn.commit()
+
+    def update_trip_progress(
+        self, trip_id: str, km_delta: float, lat: float, lng: float, excecao_tipo: str = "", excecao_nota: str = ""
+    ) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                if excecao_tipo:
+                    cur.execute(
+                        "UPDATE wikidados.viagens_operacionais "
+                        "SET km_rodado = km_rodado + %s, last_lat = %s, last_lng = %s, "
+                        "excecao_tipo = %s, excecao_nota = %s WHERE id = %s",
+                        (km_delta, lat, lng, excecao_tipo, excecao_nota, trip_id),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE wikidados.viagens_operacionais "
+                        "SET km_rodado = km_rodado + %s, last_lat = %s, last_lng = %s WHERE id = %s",
+                        (km_delta, lat, lng, trip_id),
+                    )
+            conn.commit()
+
+    def close_trip(
+        self, trip_id: str, destino_cerca_id: str, destino_nome: str, ended_at: datetime, km_delta: float, tipo_viagem: str
+    ) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE wikidados.viagens_operacionais
+                    SET destino_cerca_id = %s, destino_nome = %s, ended_at = %s,
+                        km_rodado = km_rodado + %s, tipo_viagem = %s, status = 'concluida'
+                    WHERE id = %s
+                    """,
+                    (destino_cerca_id, destino_nome, ended_at, km_delta, tipo_viagem, trip_id),
+                )
+            conn.commit()
+
+    def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE wikidados.viagens_operacionais SET excecao_tipo = %s, excecao_nota = %s "
+                    "WHERE id = %s RETURNING id, placa, excecao_tipo, excecao_nota",
+                    (excecao_tipo, excecao_nota, trip_id),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def list_trips(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
+                    "started_at, ended_at, km_rodado, status, excecao_tipo, excecao_nota "
+                    "FROM wikidados.viagens_operacionais ORDER BY started_at DESC LIMIT %s",
+                    (limit,),
+                )
+                return cur.fetchall()
+
+    def create_feed_delivery(self, **kwargs: Any) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO wikidados.entregas_racao (
+                        id, ativo_wikidados_id, placa, perfil_frota, origem_nome,
+                        granja_cerca_id, granja_nome, chegada_at, saida_at, permanencia_min
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        kwargs["id"], kwargs["ativo_wikidados_id"], kwargs["placa"], kwargs["perfil_frota"],
+                        kwargs["origem_nome"], kwargs["granja_cerca_id"], kwargs["granja_nome"],
+                        kwargs["chegada_at"], kwargs["saida_at"], kwargs["permanencia_min"],
+                    ),
+                )
+            conn.commit()
+
+    def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, placa, perfil_frota, origem_nome, granja_nome, chegada_at, saida_at, permanencia_min "
+                    "FROM wikidados.entregas_racao ORDER BY saida_at DESC LIMIT %s",
+                    (limit,),
+                )
+                return cur.fetchall()
+
+    def insert_telemetry_events(self, events: list[dict[str, Any]]) -> int:
+        if not events:
+            return 0
+        sql = """
+            INSERT INTO wikidados.eventos_telemetria (
+                wikidados_event_id, serial, ativo_wikidados_id, placa, perfil_frota,
+                categoria_evento, descricao, velocidade, lat, lng, occurred_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (wikidados_event_id) DO NOTHING
+        """
+        params = [
+            (
+                e["wikidados_event_id"], e["serial"], e["ativo_wikidados_id"], e["placa"], e["perfil_frota"],
+                e["categoria_evento"], e["descricao"], e["velocidade"], e["lat"], e["lng"], e["occurred_at"],
+            )
+            for e in events
+        ]
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(sql, params)
+            conn.commit()
+        return len(params)
+
+    def get_kpis_summary(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COALESCE(ROUND(AVG(NULLIF(velocidade, 0))::numeric, 1), 0) AS vel_media "
+                    "FROM wikidados.posicoes_snapshot WHERE captured_at >= NOW() - INTERVAL '24 hours'"
+                )
+                vel = cur.fetchone()
+                cur.execute(
+                    "SELECT COALESCE(ROUND(SUM(km_rodado)::numeric, 1), 0) AS km_total "
+                    "FROM wikidados.viagens_operacionais WHERE started_at >= NOW() - INTERVAL '7 days'"
+                )
+                km = cur.fetchone()
+                cur.execute(
+                    "SELECT categoria_evento, COUNT(*) AS qtd FROM wikidados.eventos_telemetria "
+                    "WHERE occurred_at >= NOW() - INTERVAL '24 hours' GROUP BY categoria_evento"
+                )
+                ev_rows = cur.fetchall()
+                cur.execute(
+                    "SELECT COUNT(*) AS qtd FROM wikidados.eventos_telemetria "
+                    "WHERE categoria_evento = 'frenagem_brusca' AND perfil_frota = 'aves_vivas' "
+                    "AND occurred_at >= NOW() - INTERVAL '24 hours'"
+                )
+                aves_brake = cur.fetchone()
+        ev_map = {r["categoria_evento"]: int(r["qtd"]) for r in ev_rows}
+        return {
+            "velocidade_media_kmh": float(vel["vel_media"]) if vel else 0.0,
+            "km_rodado_7d": float(km["km_total"]) if km else 0.0,
+            "frenagem_brusca_aves_24h": int(aves_brake["qtd"]) if aves_brake else 0,
+            "eventos_seguranca_24h": ev_map.get("seguranca", 0) + ev_map.get("excesso_velocidade", 0) + ev_map.get("marcha_lenta", 0),
+            "eventos_por_categoria_24h": ev_map,
+        }
+
+    def prune_old_records(self) -> dict[str, int]:
+        """Pruning diário respeitando o orçamento de 1 GB."""
+        rules = [
+            ("posicoes_snapshot", "DELETE FROM wikidados.posicoes_snapshot WHERE captured_at < NOW() - INTERVAL '45 days'"),
+            ("posicoes_webhook", "DELETE FROM wikidados.posicoes_webhook WHERE received_at < NOW() - INTERVAL '90 days'"),
+            ("eventos_telemetria", "DELETE FROM wikidados.eventos_telemetria WHERE occurred_at < NOW() - INTERVAL '180 days'"),
+            ("eventos_cerca", "DELETE FROM wikidados.eventos_cerca WHERE entered_at < NOW() - INTERVAL '365 days'"),
+            ("viagens_operacionais", "DELETE FROM wikidados.viagens_operacionais WHERE started_at < NOW() - INTERVAL '730 days'"),
+            ("entregas_racao", "DELETE FROM wikidados.entregas_racao WHERE created_at < NOW() - INTERVAL '730 days'"),
+        ]
+        deleted: dict[str, int] = {}
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                for name, sql in rules:
+                    cur.execute(sql)
+                    deleted[name] = cur.rowcount
+            conn.commit()
+        return deleted

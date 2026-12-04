@@ -74,6 +74,10 @@ Documentação oficial: `https://api-v2.wikidados.com.br/doc/`
 - `[Swagger]` `POST /eventos/ultimos_eventos/por_ativo`: último evento de posição de cada equipamento dos ativos informados (ideal para monitorar **uptime** de rastreadores sem sobrecarga).
 - `[Swagger]` `POST /eventos/entre_datas/por_ativo` e `POST /eventos/entre_datas/por_serial`: histórico de telemetria em intervalo de datas (usar sempre janelas curtas para não sobrecarregar a API).
 - `[Swagger]` `POST /eventos_personalizados/lista`: eventos personalizados no período (útil para alertas de cerca/visita).
+- `[Empírico 2026-12-04]` Tecnologia ativa da frota C.Vale: `queclink_gv350ceu` (retornou 8.344 eventos/24h reais, incluindo `Excesso de Velocidade - Critico`, `Excesso de Velocidade - Leve`, `Excesso de Rotação`, `Marcha Lenta`, `Veículo Parado em Rota`, `Entrada na Balança de Ração`, `Abertura de Tela`).
+- `[Regra Negócio C.Vale 2026-12-04]` **Viagens oficiais começam e terminam nas Balanças** (`BALANCA*`). Áreas como `ESPERA DE AVES`, `LINHAS ABATE`, `RECEPCAO` e `EXPEDICAO` são zonas internas de fila/descarga e não encerram viagens.
+- `[Regra Negócio C.Vale 2026-12-04]` **Entregas de Ração:** permanência `>= 10 min` em cerca `AVICULTURA` para caminhões com perfil `racao_frango` (Fábrica 2) ou `racao_peixe` (Fábrica 3).
+- `[Regra Negócio C.Vale 2026-12-04]` **Gestão de Exceções:** entrada em `MANUTENCAO` marca `reparo`; parada fora de cercas operacionais perto/após fim do expediente (`18:00` BRT) marca `pernoite_casa`.
 - `[Swagger]` `POST /viagem/via_api`: viagens já consolidadas pela WikiDados para os rastreadores no intervalo informado (base ideal para **SLA** e **conferência de visitas em granjas**).
 
 ---
