@@ -225,10 +225,12 @@ class TelemetryProcessor:
                                 last_lat=lat_f,
                                 last_lng=lng_f,
                             )
-                        # Auto-voucher nasce SOMENTE na saída de Fábrica ou Abatedouro (TTL 24h)
+                        # Auto-voucher nasce SOMENTE quando o veículo SAI de Fábrica/Abatedouro para fora da unidade (nunca em troca interna de sub-cerca)
                         ev_name_cat = f"{open_ev.get('cerca_nome', '')} {open_ev.get('cerca_categoria', '')}".upper()
+                        cur_name_cat = f"{cerca_nome} {cerca_cat}".upper()
                         is_origem_unidade = "FABRICA" in ev_name_cat or "FÁBRICA" in ev_name_cat or "ABATEDOURO" in ev_name_cat
-                        if is_origem_unidade and open_ev.get("cerca_role") in ("fabrica", "abatedouro", "balanca", "zona_interna"):
+                        is_dest_unidade = bool(matched) and ("FABRICA" in cur_name_cat or "FÁBRICA" in cur_name_cat or "ABATEDOURO" in cur_name_cat)
+                        if is_origem_unidade and not is_dest_unidade and open_ev.get("cerca_role") in ("fabrica", "abatedouro", "balanca", "zona_interna"):
                             self._repo.create_auto_factory_voucher(
                                 ativo_wikidados_id=ativo_id,
                                 origem_cerca_wikidados_id=open_ev["cerca_wikidados_id"],
@@ -248,7 +250,9 @@ class TelemetryProcessor:
                     entered_at=now,
                 )
                 events_opened += 1
-                # Volta à fábrica/abatedouro encerra o voucher em andamento (mantendo visível até 24h)
+
+            # Se o veículo está dentro de Fábrica ou Abatedouro, não pode manter voucher ativo em trânsito
+            if matched:
                 cur_name_cat = f"{cerca_nome} {cerca_cat}".upper()
                 if "FABRICA" in cur_name_cat or "FÁBRICA" in cur_name_cat or "ABATEDOURO" in cur_name_cat:
                     self._repo.complete_active_voucher_on_factory_return(ativo_id)

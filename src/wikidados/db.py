@@ -401,7 +401,6 @@ class PostgresVoucherRepository:
                     WHERE e.ativo_id = a.id
                       AND a.wikidados_id = %s
                       AND e.status = 'em_transito'
-                      AND e.created_at < NOW() - INTERVAL '10 minutes'
                     """,
                     (ativo_wikidados_id,),
                 )

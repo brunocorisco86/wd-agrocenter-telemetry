@@ -155,10 +155,13 @@ def test_balanca_trip_internal_zone_and_feed_delivery() -> None:
     assert "a1" in repo.open_events
     assert "a1" not in repo.open_trips
 
-    # 2. Sai da Balança 1 -> abre viagem oficial; passa em Espera (zona interna NÃO fecha viagem!)
-    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.40, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=15))
+    # 2. Sai da Balança 1 -> abre viagem oficial e cria voucher; passa em Espera (zona interna NÃO fecha viagem!)
+    # (como c-espera é Abatedouro, testamos saída para fora primeiro e depois entrada em Espera)
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.35, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=10))
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.37, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=15))
     assert "a1" in repo.open_trips
     assert len(repo.closed_trips) == 0
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.40, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=18))
 
     # 3. Entra na Granja N101 e permanece 12 min
     proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.50, "longitude": -53.80, "velocidade": 0}}], now_utc=t0 + timedelta(minutes=25))
@@ -177,7 +180,7 @@ def test_balanca_trip_internal_zone_and_feed_delivery() -> None:
     # Voucher automático nasceu apenas na saída da Fábrica/Abatedouro (nunca na saída da granja)
     assert len(repo.auto_vouchers) == 1
     assert repo.auto_vouchers[0]["origem"] == "c-bal1"
-    assert repo.auto_vouchers[0]["started_at"] == t0 + timedelta(minutes=15)
+    assert repo.auto_vouchers[0]["started_at"] == t0 + timedelta(minutes=10)
 
 
 def test_geofence_exit_threshold_resets_on_return() -> None:
