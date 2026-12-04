@@ -239,7 +239,8 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           <button class="chip" data-profile="racao_frango">Ração Frango</button>
           <button class="chip" data-profile="racao_peixe">Ração Peixe</button>
           <button class="chip" data-profile="aves_vivas">Aves Vivas</button>
-          <button class="chip" data-profile="abatedouro">Abatedouro</button>
+          <button class="chip" data-profile="peixe_vivo">Peixe Vivo</button>
+          <button class="chip" data-profile="suinos">Suínos</button>
         </div>
         <div id="map"></div>
         <div class="legend">
@@ -278,7 +279,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           <h2>
             <span>Auditoria MDM • Granjas (MTech &harr; N+Inteiro)</span>
             <label class="btn btn-cyan btn-sm" style="display:inline-flex; align-items:center; margin:0; cursor:pointer;">
-              Importar CSV MTech<input type="file" accept=".csv,.txt" style="display:none;" onchange="importMdmCsv(this)">
+              Importar MTech (.xlsx/.csv)<input type="file" accept=".xlsx,.csv,.txt" style="display:none;" onchange="importMdmCsv(this)">
             </label>
           </h2>
           <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
@@ -349,6 +350,8 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
               <option value="racao_frango">racao_frango</option>
               <option value="racao_peixe">racao_peixe</option>
               <option value="aves_vivas">aves_vivas</option>
+              <option value="peixe_vivo">peixe_vivo</option>
+              <option value="suinos">suinos</option>
               <option value="abatedouro">abatedouro</option>
               <option value="outros">outros</option>
             </select>
@@ -370,7 +373,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const BASE = "__BASE_PATH__";
-const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", abatedouro: "#0F172A", outros: "#64748B" };
+const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", peixe_vivo: "#0E7490", suinos: "#7C3AED", abatedouro: "#0F172A", outros: "#64748B" };
 let map, layerGroup, mdmMap, mdmLayer, fleetData = [], mdmData = [], trucksAdminData = [], activeProfile = "Todos", CURRENT_USER = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -530,7 +533,7 @@ async function loadAdmin() {
 function renderTrucksAdmin() {
   const gFilter = document.getElementById("bulk-garagem").value;
   const list = gFilter ? trucksAdminData.filter(t => (t.garagem || "(Sem garagem)") === gFilter) : trucksAdminData;
-  document.getElementById("list-trucks-admin").innerHTML = list.map(t => `<div class="list-item"><div><b>${esc(t.placa)}</b><br><small style="color:#475569">${esc(t.garagem || "Sem garagem")}</small></div><select onchange="updateTruck('${esc(t.wikidados_id)}',this.value,'${esc(t.base_cerca_id)}')"><option ${t.perfil_frota==="outros"?"selected":""} value="outros">outros</option><option ${t.perfil_frota==="racao_frango"?"selected":""} value="racao_frango">racao_frango</option><option ${t.perfil_frota==="racao_peixe"?"selected":""} value="racao_peixe">racao_peixe</option><option ${t.perfil_frota==="aves_vivas"?"selected":""} value="aves_vivas">aves_vivas</option><option ${t.perfil_frota==="abatedouro"?"selected":""} value="abatedouro">abatedouro</option></select><select onchange="updateTruck('${esc(t.wikidados_id)}','${esc(t.perfil_frota)}',this.value)"><option value="">Sem base</option><option ${t.base_cerca_id==="Fábrica 2"?"selected":""}>Fábrica 2</option><option ${t.base_cerca_id==="Fábrica 3"?"selected":""}>Fábrica 3</option></select></div>`).join("");
+  document.getElementById("list-trucks-admin").innerHTML = list.map(t => `<div class="list-item"><div><b>${esc(t.placa)}</b><br><small style="color:#475569">${esc(t.garagem || "Sem garagem")}</small></div><select onchange="updateTruck('${esc(t.wikidados_id)}',this.value,'${esc(t.base_cerca_id)}')"><option ${t.perfil_frota==="outros"?"selected":""} value="outros">outros</option><option ${t.perfil_frota==="racao_frango"?"selected":""} value="racao_frango">racao_frango</option><option ${t.perfil_frota==="racao_peixe"?"selected":""} value="racao_peixe">racao_peixe</option><option ${t.perfil_frota==="aves_vivas"?"selected":""} value="aves_vivas">aves_vivas</option><option ${t.perfil_frota==="peixe_vivo"?"selected":""} value="peixe_vivo">peixe_vivo</option><option ${t.perfil_frota==="suinos"?"selected":""} value="suinos">suinos</option><option ${t.perfil_frota==="abatedouro"?"selected":""} value="abatedouro">abatedouro</option></select><select onchange="updateTruck('${esc(t.wikidados_id)}','${esc(t.perfil_frota)}',this.value)"><option value="">Sem base</option><option ${t.base_cerca_id==="Fábrica 2"?"selected":""}>Fábrica 2</option><option ${t.base_cerca_id==="Fábrica 3"?"selected":""}>Fábrica 3</option></select></div>`).join("");
 }
 
 async function applyBulkGaragem() {
@@ -571,7 +574,7 @@ async function loadMdm() {
 function renderMdmList() {
   const q = (document.getElementById("mdm-filter").value || "").toLowerCase();
   const rows = mdmData.filter(g => !q || String(g.nucleo).includes(q) || (g.mtech_nome || "").toLowerCase().includes(q) || g.status_cadastro.includes(q));
-  document.getElementById("list-mdm").innerHTML = rows.map((g, idx) => `<div class="list-item" style="cursor:pointer;" onclick="focusMdm(${g.nucleo})"><div><b>N${esc(g.nucleo)}</b> • ${esc(g.mtech_nome || g.cerca_nome || "-")}<br><small style="color:#475569">${esc(g.municipio || "")}</small></div><span class="badge ${g.status_cadastro==="pendente"?"badge-warn":""}">${esc(g.status_cadastro)}</span></div>`).join("") || "<small>Importe o CSV de granjas do MTech para auditar.</small>";
+  document.getElementById("list-mdm").innerHTML = rows.map((g) => `<div class="list-item" style="cursor:pointer;" onclick="focusMdm(${g.nucleo})"><div><b>N${esc(g.nucleo)}</b> • ${esc(g.mtech_nome || g.cerca_nome || "-")}<br><small style="color:#475569">${esc(g.municipio || "")} • ${esc(g.qtd_aviarios || 1)} aviário(s) • ${esc(Math.round(g.area_total || 0))} m²</small></div><span class="badge ${g.status_cadastro==="pendente"?"badge-warn":""}">${esc(g.status_cadastro)}</span></div>`).join("") || "<small>Importe a planilha do MTech (.xlsx/.csv) para auditar.</small>";
 }
 
 function focusMdm(nucleo) {
@@ -603,11 +606,20 @@ function focusMdm(nucleo) {
 function importMdmCsv(input) {
   const file = input.files[0]; if (!file) return;
   const reader = new FileReader();
-  reader.onload = async () => {
-    await api("/api/v1/mdm/granjas/import", { method: "POST", body: JSON.stringify({ csv_text: reader.result }) });
-    loadMdm();
-  };
-  reader.readAsText(file);
+  if (file.name.toLowerCase().endsWith(".xlsx")) {
+    reader.onload = async () => {
+      const b64 = btoa(String.fromCharCode(...new Uint8Array(reader.result)));
+      await api("/api/v1/mdm/granjas/import", { method: "POST", body: JSON.stringify({ xlsx_base64: b64 }) });
+      loadMdm();
+    };
+    reader.readAsArrayBuffer(file);
+  } else {
+    reader.onload = async () => {
+      await api("/api/v1/mdm/granjas/import", { method: "POST", body: JSON.stringify({ csv_text: reader.result }) });
+      loadMdm();
+    };
+    reader.readAsText(file);
+  }
 }
 
 async function createUser(e) {

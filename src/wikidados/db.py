@@ -49,14 +49,18 @@ class PostgresVoucherRepository:
             return 0
         sql = """
             INSERT INTO wikidados.ativos (
-                id, wikidados_id, placa, descricao, tipo, equipamento_serial, garagem, ativo, synced_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                id, wikidados_id, placa, descricao, tipo, equipamento_serial, garagem, perfil_frota, ativo, synced_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT (wikidados_id) DO UPDATE SET
                 placa = EXCLUDED.placa,
                 descricao = EXCLUDED.descricao,
                 tipo = EXCLUDED.tipo,
                 equipamento_serial = EXCLUDED.equipamento_serial,
                 garagem = EXCLUDED.garagem,
+                perfil_frota = CASE
+                    WHEN wikidados.ativos.perfil_frota = 'outros' THEN EXCLUDED.perfil_frota
+                    ELSE wikidados.ativos.perfil_frota
+                END,
                 ativo = EXCLUDED.ativo,
                 synced_at = NOW()
         """
@@ -65,6 +69,18 @@ class PostgresVoucherRepository:
             seriais = item.get("seriais") or []
             serial = str(seriais[0]) if seriais else ""
             situacao = extract_label(item.get("situacao"), "").upper()
+            garagem = extract_label(item.get("garagem"), "")
+            g_up = garagem.upper()
+            if "RAÇÃO" in g_up or "RACAO" in g_up:
+                auto_perfil = "racao_frango"
+            elif "FRANGO" in g_up or "APANHA" in g_up:
+                auto_perfil = "aves_vivas"
+            elif "PEIXE" in g_up:
+                auto_perfil = "peixe_vivo"
+            elif "SUÍNO" in g_up or "SUINO" in g_up:
+                auto_perfil = "suinos"
+            else:
+                auto_perfil = "outros"
             rows.append((
                 str(uuid.uuid4()),
                 str(item["_id"]),
@@ -72,7 +88,8 @@ class PostgresVoucherRepository:
                 str(item.get("descricao") or ""),
                 extract_label(item.get("categoria"), ""),
                 serial,
-                extract_label(item.get("garagem"), ""),
+                garagem,
+                auto_perfil,
                 situacao != "DESCOMISSIONADO",
             ))
         with self._connect() as conn:
@@ -400,17 +417,27 @@ class PostgresVoucherRepository:
         if not granjas:
             return 0
         sql = """
-            INSERT INTO wikidados.mdm_granjas (nucleo, nome, municipio, lat, lng, updated_at)
-            VALUES (%s, %s, %s, %s, %s, NOW())
+            INSERT INTO wikidados.mdm_granjas (nucleo, nome, municipio, qtd_aviarios, area_total, lat, lng, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT (nucleo) DO UPDATE SET
                 nome = EXCLUDED.nome,
                 municipio = EXCLUDED.municipio,
+                qtd_aviarios = EXCLUDED.qtd_aviarios,
+                area_total = EXCLUDED.area_total,
                 lat = COALESCE(EXCLUDED.lat, wikidados.mdm_granjas.lat),
                 lng = COALESCE(EXCLUDED.lng, wikidados.mdm_granjas.lng),
                 updated_at = NOW()
         """
         params = [
-            (int(g["nucleo"]), str(g.get("nome") or ""), str(g.get("municipio") or ""), g.get("lat"), g.get("lng"))
+            (
+                int(g["nucleo"]),
+                str(g.get("nome") or ""),
+                str(g.get("municipio") or ""),
+                int(g.get("qtd_aviarios") or 1),
+                float(g.get("area_total") or 0.0),
+                g.get("lat"),
+                g.get("lng"),
+            )
             for g in granjas
         ]
         with self._connect() as conn:
@@ -426,6 +453,8 @@ class PostgresVoucherRepository:
                 m.nucleo,
                 m.nome AS mtech_nome,
                 m.municipio,
+                m.qtd_aviarios,
+                m.area_total,
                 m.lat AS mtech_lat,
                 m.lng AS mtech_lng,
                 c.wikidados_id AS cerca_id,

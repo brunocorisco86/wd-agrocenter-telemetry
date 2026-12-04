@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
 import io
 import logging
@@ -21,6 +22,7 @@ from .client import WikiDadosClient, WikiDadosError
 from .collector import collect_once
 from .config import Settings, load_settings
 from .logging_config import configure_logging
+from .mdm import parse_mtech_csv, parse_mtech_xlsx
 from .web_pages import render_manifest, render_portal_html, render_pwa_html, render_sw_js
 
 logger = logging.getLogger("wikidados.api")
@@ -58,7 +60,7 @@ class VoucherRepoProtocol(Protocol):
 
 
 class UpdateAtivoProfileRequest(BaseModel):
-    perfil_frota: Literal["racao_frango", "racao_peixe", "aves_vivas", "abatedouro", "outros"]
+    perfil_frota: Literal["racao_frango", "racao_peixe", "aves_vivas", "peixe_vivo", "suinos", "abatedouro", "outros"]
     base_cerca_id: str = ""
 
 
@@ -69,12 +71,17 @@ class TripExceptionRequest(BaseModel):
 
 class BulkGaragemRequest(BaseModel):
     garagem: str = Field(min_length=1)
-    perfil_frota: Literal["racao_frango", "racao_peixe", "aves_vivas", "abatedouro", "outros"]
+    perfil_frota: Literal["racao_frango", "racao_peixe", "aves_vivas", "peixe_vivo", "suinos", "abatedouro", "outros"]
     base_cerca_id: str = ""
 
 
 class CsvImportRequest(BaseModel):
     csv_text: str = Field(min_length=1)
+
+
+class MdmImportRequest(BaseModel):
+    csv_text: str | None = None
+    xlsx_base64: str | None = None
 
 
 class LoginRequest(BaseModel):
@@ -408,7 +415,7 @@ def create_app(
         sample = raw.splitlines()[0]
         delim = ";" if ";" in sample else ","
         reader = csv.DictReader(io.StringIO(raw), delimiter=delim)
-        valid_profiles = {"racao_frango", "racao_peixe", "aves_vivas", "abatedouro", "outros"}
+        valid_profiles = {"racao_frango", "racao_peixe", "aves_vivas", "peixe_vivo", "suinos", "abatedouro", "outros"}
         rows: list[tuple[str, str, str]] = []
         for row in reader:
             wid = (row.get("wikidados_id") or "").strip()
@@ -425,30 +432,14 @@ def create_app(
         return db_repo.list_mdm_audit()
 
     @app.post("/api/v1/mdm/granjas/import")
-    def import_mdm_granjas(body: CsvImportRequest, request: Request) -> dict[str, int]:
+    def import_mdm_granjas(body: MdmImportRequest, request: Request) -> dict[str, int]:
         _require_role(request, "supervisor")
-        raw = body.csv_text.lstrip("\ufeff").strip()
-        if not raw:
-            raise HTTPException(status_code=400, detail="CSV vazio")
-        sample = raw.splitlines()[0]
-        delim = ";" if ";" in sample else ","
-        reader = csv.DictReader(io.StringIO(raw), delimiter=delim)
-        items: list[dict[str, Any]] = []
-        for row in reader:
-            norm = {str(k).strip().lower(): (v or "").strip() for k, v in row.items() if k}
-            nuc_raw = norm.get("nucleo") or norm.get("núcleo") or norm.get("codigo") or norm.get("id") or ""
-            digits = "".join(ch for ch in nuc_raw if ch.isdigit())
-            if not digits:
-                continue
-            lat_s = (norm.get("lat") or norm.get("latitude") or "").replace(",", ".")
-            lng_s = (norm.get("lng") or norm.get("lon") or norm.get("longitude") or "").replace(",", ".")
-            items.append({
-                "nucleo": int(digits),
-                "nome": norm.get("nome") or norm.get("granja") or norm.get("produtor") or "",
-                "municipio": norm.get("municipio") or norm.get("município") or norm.get("cidade") or "",
-                "lat": float(lat_s) if lat_s else None,
-                "lng": float(lng_s) if lng_s else None,
-            })
+        if body.xlsx_base64:
+            items = parse_mtech_xlsx(base64.b64decode(body.xlsx_base64))
+        elif body.csv_text:
+            items = parse_mtech_csv(body.csv_text)
+        else:
+            raise HTTPException(status_code=400, detail="Envie csv_text ou xlsx_base64")
         saved = db_repo.upsert_mdm_granjas(items)
         return {"importados": saved}
 
