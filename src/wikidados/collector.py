@@ -29,6 +29,8 @@ class CollectorRepoProtocol(Protocol):
     def open_trip(self, **kwargs: Any) -> None: ...
     def update_trip_progress(self, trip_id: str, km_delta: float, lat: float, lng: float, excecao_tipo: str = "", excecao_nota: str = "") -> None: ...
     def close_trip(self, trip_id: str, destino_cerca_id: str, destino_nome: str, ended_at: datetime, km_delta: float, tipo_viagem: str) -> None: ...
+    def discard_trip(self, trip_id: str) -> None: ...
+    def get_setting(self, key: str, default: str = "") -> str: ...
     def create_feed_delivery(self, **kwargs: Any) -> None: ...
     def create_auto_factory_voucher(
         self,
@@ -121,6 +123,10 @@ class TelemetryProcessor:
 
     def process_positions(self, positions: list[dict[str, Any]], now_utc: datetime | None = None) -> dict[str, int]:
         now = now_utc or datetime.now(timezone.utc)
+        try:
+            min_trip_km = float(self._repo.get_setting("min_trip_km", "2.0"))
+        except (TypeError, ValueError):
+            min_trip_km = 2.0
         ativos_map = {a["wikidados_id"]: a for a in self._repo.list_ativos_all()}
         cercas = self._repo.list_cercas_full()
         cercas_enriched = [
@@ -273,15 +279,20 @@ class TelemetryProcessor:
                         (c.get("categoria", "") for c in cercas if c["wikidados_id"] == open_trip["origem_cerca_id"]),
                         "",
                     )
-                    self._repo.close_trip(
-                        trip_id=str(open_trip["id"]),
-                        destino_cerca_id=cerca_id,
-                        destino_nome=cerca_nome,
-                        ended_at=now,
-                        km_delta=round(km_delta, 2),
-                        tipo_viagem=_infer_trip_type(origem_cat, cerca_cat),
-                    )
-                    trips_closed += 1
+                    tipo_viagem = _infer_trip_type(origem_cat, cerca_cat)
+                    total_km = round(float(open_trip.get("km_rodado") or 0.0) + km_delta, 2)
+                    if total_km >= min_trip_km and tipo_viagem in ("fabrica_fabrica", "abatedouro_abatedouro"):
+                        self._repo.close_trip(
+                            trip_id=str(open_trip["id"]),
+                            destino_cerca_id=cerca_id,
+                            destino_nome=cerca_nome,
+                            ended_at=now,
+                            km_delta=round(km_delta, 2),
+                            tipo_viagem=tipo_viagem,
+                        )
+                        trips_closed += 1
+                    else:
+                        self._repo.discard_trip(str(open_trip["id"]))
                 else:
                     exc_tipo, exc_nota = classify_trip_exception(
                         cerca_role=cerca_role,

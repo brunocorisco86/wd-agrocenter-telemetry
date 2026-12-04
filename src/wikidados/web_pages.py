@@ -517,6 +517,16 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
             <div id="admin-msg" class="msg"></div>
           </form>
           <div id="list-users"></div>
+          <hr style="border:0; border-top:1px solid #E2E8F0; margin:12px 0;">
+          <h2>Regras de Viagem</h2>
+          <form onsubmit="saveAdminSettings(event)" class="form-row" style="grid-template-columns: 1fr auto; align-items:end;">
+            <div>
+              <label for="cfg-min-km">Distância mínima p/ registrar viagem (km)</label>
+              <input id="cfg-min-km" type="number" step="0.1" min="0" value="2.0" required>
+            </div>
+            <button class="btn btn-gold" type="submit">Salvar Regra</button>
+          </form>
+          <div id="cfg-msg" class="msg"></div>
         </div>
         <div class="card">
           <h2>
@@ -1096,7 +1106,8 @@ async function createVoucher(e) {
 
 async function loadAdmin() {
   if (CURRENT_USER.role !== "admin") return;
-  const [users, trucks] = await Promise.all([api("/api/v1/users"), api("/api/v1/ativos/all")].map(p => p.catch(() => [])));
+  const [users, trucks, cfg] = await Promise.all([api("/api/v1/users"), api("/api/v1/ativos/all"), api("/api/v1/admin/settings")].map(p => p.catch(() => [])));
+  if (cfg && cfg.min_trip_km != null) document.getElementById("cfg-min-km").value = cfg.min_trip_km;
   document.getElementById("list-users").innerHTML = users.map(u => `<div class="list-item"><span>${esc(u.username)}</span><span class="badge">${esc(u.role)}</span></div>`).join("");
   trucksAdminData = trucks;
   const garagens = [...new Set(trucks.map(t => t.garagem || "(Sem garagem)"))];
@@ -1204,6 +1215,13 @@ async function createUser(e) {
     msg.textContent = "Usuário criado.";
     loadAdmin();
   } catch (err) { msg.textContent = err.message; }
+}
+
+async function saveAdminSettings(e) {
+  e.preventDefault();
+  const val = parseFloat(document.getElementById("cfg-min-km").value);
+  await api("/api/v1/admin/settings", { method: "PATCH", body: JSON.stringify({ min_trip_km: val }) });
+  document.getElementById("cfg-msg").textContent = `Distância mínima atualizada para ${val} km.`;
 }
 
 const updateTruck = (id, perfil_frota, base_cerca_id) => api(`/api/v1/ativos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ perfil_frota, base_cerca_id }) });

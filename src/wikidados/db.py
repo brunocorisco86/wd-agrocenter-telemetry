@@ -923,6 +923,32 @@ class PostgresVoucherRepository:
                 )
             conn.commit()
 
+    def discard_trip(self, trip_id: str) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM wikidados.viagens_operacionais WHERE id = %s", (trip_id,))
+            conn.commit()
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT value FROM wikidados.app_config WHERE key = %s", (key,))
+                row = cur.fetchone()
+                return str(row["value"]) if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO wikidados.app_config (key, value, updated_at)
+                    VALUES (%s, %s, NOW())
+                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+                    """,
+                    (key, value),
+                )
+            conn.commit()
+
     def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None:
         with self._connect() as conn:
             with conn.cursor() as cur:

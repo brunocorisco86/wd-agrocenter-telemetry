@@ -208,6 +208,16 @@ CREATE TABLE IF NOT EXISTS wikidados.mdm_granjas (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS wikidados.app_config (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO wikidados.app_config (key, value)
+VALUES ('min_trip_km', '2.0')
+ON CONFLICT (key) DO NOTHING;
+
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS qtd_aviarios INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS area_total DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS capacidade_cabecas INTEGER NOT NULL DEFAULT 0;

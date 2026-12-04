@@ -41,8 +41,8 @@ class FakeCollectorRepo:
             },
             {
                 "wikidados_id": "c-bal2",
-                "nome": "BALANCA 2 - ABATEDOURO C043 - CARGA VIVA",
-                "categoria": "ABATEDOUROS",
+                "nome": "BALANCA 2 - FABRICA 2",
+                "categoria": "FABRICAS DE RAÇÃO",
                 "geo_tipo": "circle",
                 "lat_centro": -24.60,
                 "lng_centro": -53.80,
@@ -56,7 +56,18 @@ class FakeCollectorRepo:
         self.closed_trips: list[dict[str, Any]] = []
         self.deliveries: list[dict[str, Any]] = []
         self.auto_vouchers: list[dict[str, Any]] = []
+        self.discarded_trips: list[str] = []
+        self.settings: dict[str, str] = {"min_trip_km": "2.0"}
         self._seq = 1
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        return self.settings.get(key, default)
+
+    def discard_trip(self, trip_id: str) -> None:
+        self.discarded_trips.append(trip_id)
+        for k, t in list(self.open_trips.items()):
+            if t["id"] == trip_id:
+                del self.open_trips[k]
 
     def list_ativos_all(self) -> list[dict[str, Any]]:
         return self.ativos
@@ -173,14 +184,29 @@ def test_balanca_trip_internal_zone_and_feed_delivery() -> None:
     assert len(repo.deliveries) == 1
     assert repo.deliveries[0]["granja_nome"] == "GRANJA N101"
 
-    # 4. Entra na Balança 2 -> fecha viagem oficial com km > 0
+    # 4. Entra na Balança 2 (Fábrica 2) -> fecha viagem válida fabrica_fabrica com km >= 2.0
     proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.60, "longitude": -53.80, "velocidade": 5}}], now_utc=t0 + timedelta(minutes=45))
     assert len(repo.closed_trips) == 1
+    assert repo.closed_trips[0]["tipo_viagem"] == "fabrica_fabrica"
     assert repo.closed_trips[0]["km_rodado"] > 20.0
     # Voucher automático nasceu apenas na saída da Fábrica/Abatedouro (nunca na saída da granja)
     assert len(repo.auto_vouchers) == 1
     assert repo.auto_vouchers[0]["origem"] == "c-bal1"
     assert repo.auto_vouchers[0]["started_at"] == t0 + timedelta(minutes=10)
+
+
+def test_trip_discarded_when_below_min_km() -> None:
+    repo = FakeCollectorRepo()
+    repo.settings["min_trip_km"] = "50.0"  # acima da distância ~33km entre c-bal1 e c-bal2
+    proc = TelemetryProcessor(repo)
+    t0 = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.30, "longitude": -53.80, "velocidade": 5}}], now_utc=t0)
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.35, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=5))
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.37, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=10))
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.60, "longitude": -53.80, "velocidade": 5}}], now_utc=t0 + timedelta(minutes=30))
+    assert len(repo.closed_trips) == 0
+    assert len(repo.discarded_trips) == 1
 
 
 def test_geofence_exit_threshold_resets_on_return() -> None:

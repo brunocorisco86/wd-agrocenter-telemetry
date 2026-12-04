@@ -58,11 +58,18 @@ class FakeVoucherRepo:
         self.vouchers: dict[str, dict[str, Any]] = {}
         self.positions: dict[str, list[dict[str, Any]]] = {}
         self.mdm_granjas: dict[int, dict[str, Any]] = {}
+        self.settings_kv: dict[str, str] = {"min_trip_km": "2.0"}
         self.users: dict[str, dict[str, Any]] = {
             "admin": {"id": "u-adm", "username": "admin", "password_hash": hash_password("Admin123"), "role": "admin", "ativo": True},
             "sup": {"id": "u-sup", "username": "sup", "password_hash": hash_password("Sup12345"), "role": "supervisor", "ativo": True},
             "usr": {"id": "u-usr", "username": "usr", "password_hash": hash_password("Usr12345"), "role": "user", "ativo": True},
         }
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        return self.settings_kv.get(key, default)
+
+    def set_setting(self, key: str, value: str) -> None:
+        self.settings_kv[key] = value
 
     def ping(self) -> bool:
         return True
@@ -363,6 +370,8 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.get("/api/v1/feed-deliveries/22222222").json()["associado_nome"] == "JOAO ASSOCIADO"
     assert client.get("/api/v1/feed-deliveries/22222222/export.kmz").status_code == 200
     assert client.get("/api/v1/feed-deliveries/22222222/export.xlsx").status_code == 200
+    assert client.patch("/api/v1/admin/settings", json={"min_trip_km": 3.5}).json()["min_trip_km"] == 3.5
+    assert client.get("/api/v1/admin/settings").json()["min_trip_km"] == 3.5
     assert client.patch("/api/v1/ativos/ativo-1", json={"perfil_frota": "racao_peixe", "base_cerca_id": "Fábrica 3"}).json()["perfil_frota"] == "racao_peixe"
 
     # 7. Bulk Garagem, Export/Import CSV e Auditoria MDM (1:1 nucleo <-> N+nucleo)

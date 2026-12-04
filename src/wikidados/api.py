@@ -80,6 +80,12 @@ class VoucherRepoProtocol(Protocol):
         perfil_frota: str = "",
         metric: str = "speed",
     ) -> dict[str, Any]: ...
+    def get_setting(self, key: str, default: str = "") -> str: ...
+    def set_setting(self, key: str, value: str) -> None: ...
+
+
+class AdminSettingsRequest(BaseModel):
+    min_trip_km: float = Field(ge=0.0, le=500.0)
 
 
 class UpdateAtivoProfileRequest(BaseModel):
@@ -359,6 +365,21 @@ def create_app(
         if not updated:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
         return updated
+
+    @app.get("/api/v1/admin/settings")
+    def get_admin_settings(request: Request) -> dict[str, float]:
+        _require_role(request, "admin")
+        try:
+            val = float(db_repo.get_setting("min_trip_km", "2.0"))
+        except (TypeError, ValueError):
+            val = 2.0
+        return {"min_trip_km": val}
+
+    @app.patch("/api/v1/admin/settings")
+    def update_admin_settings(body: AdminSettingsRequest, request: Request) -> dict[str, float]:
+        _require_role(request, "admin")
+        db_repo.set_setting("min_trip_km", str(body.min_trip_km))
+        return {"min_trip_km": body.min_trip_km}
 
     # --- Operação Protegida (user / supervisor) ---
 
