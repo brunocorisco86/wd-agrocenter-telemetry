@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.agents
+.venv
+venv
+__pycache__
+.pytest_cache
+tests
+docs
+logs
+*.log

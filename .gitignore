@@ -1,0 +1,31 @@
+# Segredos e variáveis locais
+.env
+.env.*
+!.env.example
+
+# Skills locais de agentes (mantidas fora do repositório remoto)
+.agents/
+
+# Ambiente virtual e Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Logs e dados locais de teste
+logs/
+*.log
+tmp/
+
+# IDE / Sistema Operacional
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
