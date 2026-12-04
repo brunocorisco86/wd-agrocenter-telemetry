@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -577,7 +577,7 @@ class PostgresVoucherRepository:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
+                    "SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
                     "FROM wikidados.eventos_cerca WHERE cerca_role = 'poi' "
                     "ORDER BY entered_at DESC LIMIT %s",
                     (limit,),
@@ -665,7 +665,7 @@ class PostgresVoucherRepository:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
+                    "SELECT id, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
                     "started_at, ended_at, km_rodado, status, excecao_tipo, excecao_nota "
                     "FROM wikidados.viagens_operacionais ORDER BY started_at DESC LIMIT %s",
                     (limit,),
@@ -694,7 +694,7 @@ class PostgresVoucherRepository:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, placa, perfil_frota, origem_nome, granja_nome, chegada_at, saida_at, permanencia_min "
+                    "SELECT id, ativo_wikidados_id, placa, perfil_frota, origem_nome, granja_nome, chegada_at, saida_at, permanencia_min "
                     "FROM wikidados.entregas_racao ORDER BY saida_at DESC LIMIT %s",
                     (limit,),
                 )
@@ -723,30 +723,134 @@ class PostgresVoucherRepository:
             conn.commit()
         return len(params)
 
-    def get_kpis_summary(self) -> dict[str, Any]:
+    def get_ativo_route(self, ativo_wikidados_id: str, hours: int = 24, limit: int = 300) -> list[dict[str, Any]]:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT COALESCE(ROUND(AVG(NULLIF(velocidade, 0))::numeric, 1), 0) AS vel_media "
-                    "FROM wikidados.posicoes_snapshot WHERE captured_at >= NOW() - INTERVAL '24 hours'"
+                    """
+                    SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at
+                    FROM wikidados.posicoes_snapshot
+                    WHERE ativo_wikidados_id = %s
+                      AND captured_at >= NOW() - (%s || ' hours')::interval
+                    ORDER BY captured_at ASC
+                    LIMIT %s
+                    """,
+                    (ativo_wikidados_id, hours, limit),
                 )
+                return cur.fetchall()
+
+    def list_map_geofences(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT wikidados_id, nome, categoria, geo_tipo, geo_json, lat_centro, lng_centro, raio_metros
+                    FROM wikidados.cercas
+                    WHERE UPPER(categoria) LIKE '%%FABRICA%%'
+                       OR UPPER(categoria) LIKE '%%AVICULTURA%%'
+                    ORDER BY categoria, nome
+                    """
+                )
+                return cur.fetchall()
+
+    def get_kpis_summary(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        perfil_frota: str = "",
+        metric: str = "speed",
+    ) -> dict[str, Any]:
+        end_val = end_dt or datetime.now(timezone.utc)
+        start_val = start_dt or (end_val - timedelta(hours=24))
+        perfil = (perfil_frota or "").strip()
+
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                if perfil:
+                    cur.execute(
+                        """
+                        SELECT COALESCE(ROUND(AVG(NULLIF(s.velocidade, 0))::numeric, 1), 0) AS vel_media
+                        FROM wikidados.posicoes_snapshot s
+                        JOIN wikidados.ativos a ON a.wikidados_id = s.ativo_wikidados_id
+                        WHERE s.captured_at BETWEEN %s AND %s AND a.perfil_frota = %s
+                        """,
+                        (start_val, end_val, perfil),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT COALESCE(ROUND(AVG(NULLIF(velocidade, 0))::numeric, 1), 0) AS vel_media "
+                        "FROM wikidados.posicoes_snapshot WHERE captured_at BETWEEN %s AND %s",
+                        (start_val, end_val),
+                    )
                 vel = cur.fetchone()
-                cur.execute(
-                    "SELECT COALESCE(ROUND(SUM(km_rodado)::numeric, 1), 0) AS km_total "
-                    "FROM wikidados.viagens_operacionais WHERE started_at >= NOW() - INTERVAL '7 days'"
-                )
+
+                if perfil:
+                    cur.execute(
+                        "SELECT COALESCE(ROUND(SUM(km_rodado)::numeric, 1), 0) AS km_total "
+                        "FROM wikidados.viagens_operacionais WHERE started_at BETWEEN %s AND %s AND perfil_frota = %s",
+                        (start_val, end_val, perfil),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT COALESCE(ROUND(SUM(km_rodado)::numeric, 1), 0) AS km_total "
+                        "FROM wikidados.viagens_operacionais WHERE started_at BETWEEN %s AND %s",
+                        (start_val, end_val),
+                    )
                 km = cur.fetchone()
-                cur.execute(
-                    "SELECT categoria_evento, COUNT(*) AS qtd FROM wikidados.eventos_telemetria "
-                    "WHERE occurred_at >= NOW() - INTERVAL '24 hours' GROUP BY categoria_evento"
-                )
+
+                if perfil:
+                    cur.execute(
+                        "SELECT categoria_evento, COUNT(*) AS qtd FROM wikidados.eventos_telemetria "
+                        "WHERE occurred_at BETWEEN %s AND %s AND perfil_frota = %s GROUP BY categoria_evento",
+                        (start_val, end_val, perfil),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT categoria_evento, COUNT(*) AS qtd FROM wikidados.eventos_telemetria "
+                        "WHERE occurred_at BETWEEN %s AND %s GROUP BY categoria_evento",
+                        (start_val, end_val),
+                    )
                 ev_rows = cur.fetchall()
+
                 cur.execute(
                     "SELECT COUNT(*) AS qtd FROM wikidados.eventos_telemetria "
                     "WHERE categoria_evento = 'frenagem_brusca' AND perfil_frota = 'aves_vivas' "
-                    "AND occurred_at >= NOW() - INTERVAL '24 hours'"
+                    "AND occurred_at BETWEEN %s AND %s",
+                    (start_val, end_val),
                 )
                 aves_brake = cur.fetchone()
+
+                # Pontos para Heatmap conforme o card selecionado
+                if metric in ("brake", "security"):
+                    cats = ("frenagem_brusca",) if metric == "brake" else ("seguranca", "excesso_velocidade", "marcha_lenta")
+                    cur.execute(
+                        """
+                        SELECT lat, lng, 0.9 AS weight
+                        FROM wikidados.eventos_telemetria
+                        WHERE occurred_at BETWEEN %s AND %s
+                          AND lat IS NOT NULL AND lng IS NOT NULL
+                          AND categoria_evento = ANY(%s)
+                          AND (%s = '' OR perfil_frota = %s)
+                        LIMIT 600
+                        """,
+                        (start_val, end_val, list(cats), perfil, perfil),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT s.lat, s.lng,
+                               CASE WHEN s.velocidade > 0 THEN LEAST(1.0, s.velocidade / 90.0) ELSE 0.3 END AS weight
+                        FROM wikidados.posicoes_snapshot s
+                        LEFT JOIN wikidados.ativos a ON a.wikidados_id = s.ativo_wikidados_id
+                        WHERE s.captured_at BETWEEN %s AND %s
+                          AND (%s = '' OR COALESCE(a.perfil_frota, 'outros') = %s)
+                        ORDER BY s.captured_at DESC
+                        LIMIT 600
+                        """,
+                        (start_val, end_val, perfil, perfil),
+                    )
+                heat_rows = cur.fetchall()
+
         ev_map = {r["categoria_evento"]: int(r["qtd"]) for r in ev_rows}
         return {
             "velocidade_media_kmh": float(vel["vel_media"]) if vel else 0.0,
@@ -754,6 +858,7 @@ class PostgresVoucherRepository:
             "frenagem_brusca_aves_24h": int(aves_brake["qtd"]) if aves_brake else 0,
             "eventos_seguranca_24h": ev_map.get("seguranca", 0) + ev_map.get("excesso_velocidade", 0) + ev_map.get("marcha_lenta", 0),
             "eventos_por_categoria_24h": ev_map,
+            "heatmap_points": [[float(r["lat"]), float(r["lng"]), float(r["weight"])] for r in heat_rows],
         }
 
     def prune_old_records(self) -> dict[str, int]:

@@ -56,7 +56,15 @@ class VoucherRepoProtocol(Protocol):
     def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None: ...
     def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]: ...
-    def get_kpis_summary(self) -> dict[str, Any]: ...
+    def get_ativo_route(self, ativo_wikidados_id: str, hours: int = 24, limit: int = 300) -> list[dict[str, Any]]: ...
+    def list_map_geofences(self) -> list[dict[str, Any]]: ...
+    def get_kpis_summary(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        perfil_frota: str = "",
+        metric: str = "speed",
+    ) -> dict[str, Any]: ...
 
 
 class UpdateAtivoProfileRequest(BaseModel):
@@ -369,9 +377,40 @@ def create_app(
         return db_repo.list_poi_visits()
 
     @app.get("/api/v1/kpis")
-    def get_kpis(request: Request) -> dict[str, Any]:
+    def get_kpis(
+        request: Request,
+        preset: str = "24h",
+        start: str = "",
+        end: str = "",
+        perfil_frota: str = "",
+        metric: str = "speed",
+    ) -> dict[str, Any]:
         _require_role(request, "user")
-        return db_repo.get_kpis_summary()
+        now = datetime.now(timezone.utc)
+        start_dt: datetime
+        end_dt: datetime = now
+        if start and end:
+            start_dt = datetime.fromisoformat(start).replace(tzinfo=timezone.utc)
+            end_dt = datetime.fromisoformat(end).replace(hour=23, minute=59, second=59, tzinfo=timezone.utc)
+        elif preset == "today":
+            start_dt = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        elif preset == "7d":
+            start_dt = now - timedelta(days=7)
+        elif preset == "30d":
+            start_dt = now - timedelta(days=30)
+        else:
+            start_dt = now - timedelta(hours=24)
+        return db_repo.get_kpis_summary(start_dt=start_dt, end_dt=end_dt, perfil_frota=perfil_frota, metric=metric)
+
+    @app.get("/api/v1/map/geofences")
+    def get_map_geofences(request: Request) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.list_map_geofences()
+
+    @app.get("/api/v1/ativos/{wikidados_id}/route")
+    def get_ativo_route(wikidados_id: str, request: Request, hours: int = 24) -> list[dict[str, Any]]:
+        _require_role(request, "user")
+        return db_repo.get_ativo_route(wikidados_id, hours=max(1, min(hours, 168)))
 
     @app.post("/api/v1/collector/run")
     def trigger_collector(request: Request) -> dict[str, Any]:

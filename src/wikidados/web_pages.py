@@ -241,6 +241,17 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           <button class="chip" data-profile="aves_vivas">Aves Vivas</button>
           <button class="chip" data-profile="peixe_vivo">Peixe Vivo</button>
           <button class="chip" data-profile="suinos">Suínos</button>
+          <button class="chip" id="btn-granja-filter" data-profile="__granja__">Descarregando Ração (Granjas)</button>
+        </div>
+        <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom:8px;">
+          <div style="display:flex; gap:6px;">
+            <select id="map-fabrica-sel" aria-label="Selecionar fábrica"></select>
+            <button class="btn btn-primary btn-sm" type="button" onclick="focusMapGeofence('map-fabrica-sel')">Focar Fábrica</button>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <select id="map-produtor-sel" aria-label="Selecionar produtor"></select>
+            <button class="btn btn-gold btn-sm" type="button" onclick="focusMapGeofence('map-produtor-sel')">Focar Núcleo</button>
+          </div>
         </div>
         <div id="map"></div>
         <div class="legend">
@@ -254,21 +265,58 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 
     <section id="tab-dashboards" class="view">
       <div class="grid grid-2">
-        <div class="card"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><div id="list-deliveries"></div></div>
+        <div class="card"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual e rota.</small><div id="list-deliveries"></div></div>
         <div class="card"><h2>Viagens (Balança a Balança)</h2><div id="list-trips"></div></div>
         <div class="card"><h2>Visitas a POI (Posto / Borracharia / Lavador)</h2><div id="list-pois"></div></div>
       </div>
     </section>
 
+    <!-- Modal Rota & Local do Veículo (Dashboards) -->
+    <div id="route-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.6); z-index:1500; padding:16px; align-items:center; justify-content:center;">
+      <div class="card" style="width:100%; max-width:760px; max-height:90dvh; overflow:auto;">
+        <h2>
+          <span id="route-modal-title">Local &amp; Rota Percorrida</span>
+          <button class="btn btn-gold btn-sm" type="button" onclick="closeRouteModal()">Fechar</button>
+        </h2>
+        <div id="route-map" style="width:100%; height:360px; border-radius:12px; border:1px solid #E2E8F0;"></div>
+        <small id="route-modal-info" style="display:block; margin-top:8px; color:#475569;"></small>
+      </div>
+    </div>
+
     <section id="tab-kpis" class="view">
+      <div class="card" style="margin-bottom:12px;">
+        <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-bottom:0;">
+          <select id="kpi-preset" onchange="toggleCustomDates(); loadKpis()">
+            <option value="24h">Últimas 24h</option>
+            <option value="today">Hoje</option>
+            <option value="7d">Últimos 7 dias</option>
+            <option value="30d">Últimos 30 dias</option>
+            <option value="custom">Personalizado</option>
+          </select>
+          <input id="kpi-start" type="date" style="display:none;" onchange="loadKpis()">
+          <input id="kpi-end" type="date" style="display:none;" onchange="loadKpis()">
+          <select id="kpi-perfil" onchange="loadKpis()">
+            <option value="">Todas as frotas</option>
+            <option value="racao_frango">Ração Frango</option>
+            <option value="racao_peixe">Ração Peixe</option>
+            <option value="aves_vivas">Aves Vivas</option>
+            <option value="peixe_vivo">Peixe Vivo</option>
+            <option value="suinos">Suínos</option>
+          </select>
+        </div>
+      </div>
       <div class="grid grid-4">
-        <div class="card kpi"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (24h ativo)</div></div>
-        <div class="card kpi"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas (24h)</div></div>
-        <div class="card kpi"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Celular / Vel. / Lenta (24h)</div></div>
-        <div class="card kpi"><h2>Km Rodado (7d)</h2><div class="kpi-val" id="kpi-km">--</div><div class="kpi-sub">Total consolidado</div></div>
+        <div class="card kpi" style="cursor:pointer; border-color:#0047AB;" onclick="selectKpiMetric('speed', this)"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (clique p/ heatmap)</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('brake', this)"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas (clique p/ heatmap)</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('security', this)"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Celular / Vel. / Lenta</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('km', this)"><h2>Km Rodado</h2><div class="kpi-val" id="kpi-km">--</div><div class="kpi-sub">Total consolidado</div></div>
       </div>
       <div class="card" style="margin-top:12px;">
-        <h2>Detalhamento por Categoria de Evento (24h)</h2>
+        <h2>Heatmap por Área — <span id="kpi-heat-title">Velocidade Média</span></h2>
+        <div id="kpi-map" style="width:100%; height:340px; border-radius:12px; border:1px solid #E2E8F0;"></div>
+      </div>
+      <div class="card" style="margin-top:12px;">
+        <h2>Detalhamento por Categoria de Evento</h2>
         <div id="kpi-events-detail"></div>
       </div>
     </section>
@@ -371,10 +419,12 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
 <script>
 const BASE = "__BASE_PATH__";
 const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", peixe_vivo: "#0E7490", suinos: "#7C3AED", abatedouro: "#0F172A", outros: "#64748B" };
-let map, layerGroup, mdmMap, mdmLayer, fleetData = [], mdmData = [], trucksAdminData = [], activeProfile = "Todos", CURRENT_USER = null;
+let map, layerGroup, focusLayer, mdmMap, mdmLayer, routeMap, routeLayer, kpiMap, kpiHeatLayer;
+let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], activeProfile = "Todos", activeKpiMetric = "speed", CURRENT_USER = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path, opts = {}) {
@@ -390,6 +440,7 @@ document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
   document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
   if (btn.dataset.tab === "mapa" && map) setTimeout(() => map.invalidateSize(), 120);
   if (btn.dataset.tab === "mdm") { initMdmMap(); setTimeout(() => mdmMap.invalidateSize(), 120); }
+  if (btn.dataset.tab === "kpis") { initKpiMap(); setTimeout(() => kpiMap.invalidateSize(), 120); loadKpis(); }
 });
 
 document.querySelectorAll("#profile-filters .chip").forEach(chip => chip.onclick = () => {
@@ -404,17 +455,49 @@ function initMap() {
   map = L.map("map").setView([-24.28, -53.84], 10);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(map);
   layerGroup = L.layerGroup().addTo(map);
+  focusLayer = L.layerGroup().addTo(map);
 }
 
 function renderMarkers() {
   if (!layerGroup) return;
   layerGroup.clearLayers();
-  fleetData.filter(v => activeProfile === "Todos" || v.perfil_frota === activeProfile).forEach(v => {
+  const filtered = fleetData.filter(v => {
+    if (activeProfile === "__granja__") return v.cerca_atual_role === "granja";
+    return activeProfile === "Todos" || v.perfil_frota === activeProfile;
+  });
+  filtered.forEach(v => {
     if (v.lat == null || v.lng == null) return;
     L.circleMarker([v.lat, v.lng], { radius: 8, color: "#FFF", weight: 2, fillColor: COLORS[v.perfil_frota] || COLORS.outros, fillOpacity: .95 })
       .bindPopup(`<b>${esc(v.placa)}</b><br>${esc(v.perfil_frota)} • ${Math.round(v.velocidade || 0)} km/h<br>Cerca: ${esc(v.cerca_atual_nome || "Em rota")}<br>GPS: ${esc(v.data_hora_gps)}`)
       .addTo(layerGroup);
   });
+}
+
+async function loadMapGeofences() {
+  mapGeofences = await api("/api/v1/map/geofences").catch(() => []);
+  const fabs = mapGeofences.filter(g => (g.categoria || "").toUpperCase().includes("FABRICA"));
+  const prods = mapGeofences.filter(g => (g.categoria || "").toUpperCase().includes("AVICULTURA"));
+  document.getElementById("map-fabrica-sel").innerHTML = fabs.map(f => `<option value="${esc(f.wikidados_id)}">${esc(f.nome)}</option>`).join("");
+  document.getElementById("map-produtor-sel").innerHTML = prods.map(p => `<option value="${esc(p.wikidados_id)}">${esc(p.nome)}</option>`).join("");
+}
+
+function focusMapGeofence(selectId) {
+  const id = document.getElementById(selectId).value;
+  const g = mapGeofences.find(x => x.wikidados_id === id);
+  if (!g || !focusLayer) return;
+  focusLayer.clearLayers();
+  if (g.geo_tipo === "circle" && g.lat_centro != null && g.raio_metros) {
+    const c = L.circle([g.lat_centro, g.lng_centro], { radius: g.raio_metros, color: "#0047AB", fillColor: "#00A8E8", fillOpacity: 0.25 }).addTo(focusLayer);
+    map.fitBounds(c.getBounds(), { padding: [30, 30] });
+  } else if (g.geo_tipo === "polygon" && g.geo_json && Array.isArray(g.geo_json.coordinates)) {
+    const pts = g.geo_json.coordinates.map(p => Array.isArray(p) ? [p[0], p[1]] : [p.lat, p.lng]).filter(p => p[0] != null);
+    if (pts.length) {
+      const poly = L.polygon(pts, { color: "#0047AB", fillColor: "#D4A017", fillOpacity: 0.25 }).addTo(focusLayer);
+      map.fitBounds(poly.getBounds(), { padding: [30, 30] });
+    }
+  } else if (g.lat_centro != null) {
+    map.setView([g.lat_centro, g.lng_centro], 15);
+  }
 }
 
 async function boot() {
@@ -468,10 +551,38 @@ async function collectNow() {
 
 async function loadDashboards() {
   const [deliv, trips, pois] = await Promise.all([api("/api/v1/feed-deliveries"), api("/api/v1/trips"), api("/api/v1/poi-visits")].map(p => p.catch(() => [])));
-  document.getElementById("list-deliveries").innerHTML = deliv.map(d => `<div class="list-item"><div><b>${esc(d.placa)}</b> • ${esc(d.granja_nome)}</div><span class="badge">${esc(d.permanencia_min)} min</span></div>`).join("") || "<small>Sem entregas registradas</small>";
+  document.getElementById("list-deliveries").innerHTML = deliv.map(d => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(d.ativo_wikidados_id)}','${esc(d.placa)}')"><div><b>${esc(d.placa)}</b> • ${esc(d.granja_nome)}</div><span class="badge">${esc(d.permanencia_min)} min</span></div>`).join("") || "<small>Sem entregas registradas</small>";
   const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
-  document.getElementById("list-trips").innerHTML = trips.map(t => `<div class="list-item"><div><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(t.id)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(t.id)}','reparo')">Reparo</button></div>` : ""}</div>`).join("") || "<small>Sem viagens registradas</small>";
-  document.getElementById("list-pois").innerHTML = pois.map(p => `<div class="list-item"><div><b>${esc(p.placa)}</b> • ${esc(p.cerca_nome)}</div><span class="badge badge-warn">${esc(p.cerca_categoria)}</span></div>`).join("") || "<small>Sem visitas a POI</small>";
+  document.getElementById("list-trips").innerHTML = trips.map(t => `<div class="list-item"><div style="cursor:pointer;" onclick="openVehicleRoute('${esc(t.ativo_wikidados_id)}','${esc(t.placa)}')"><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(t.id)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(t.id)}','reparo')">Reparo</button></div>` : ""}</div>`).join("") || "<small>Sem viagens registradas</small>";
+  document.getElementById("list-pois").innerHTML = pois.map(p => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(p.ativo_wikidados_id)}','${esc(p.placa)}')"><div><b>${esc(p.placa)}</b> • ${esc(p.cerca_nome)}</div><span class="badge badge-warn">${esc(p.cerca_categoria)}</span></div>`).join("") || "<small>Sem visitas a POI</small>";
+}
+
+function closeRouteModal() { document.getElementById("route-modal").style.display = "none"; }
+
+async function openVehicleRoute(ativoId, placa) {
+  if (!ativoId) return;
+  document.getElementById("route-modal").style.display = "flex";
+  document.getElementById("route-modal-title").textContent = `Veículo ${placa} • Local & Rota (24h)`;
+  if (!routeMap) {
+    routeMap = L.map("route-map").setView([-24.28, -53.84], 11);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(routeMap);
+    routeLayer = L.layerGroup().addTo(routeMap);
+  }
+  setTimeout(() => routeMap.invalidateSize(), 100);
+  routeLayer.clearLayers();
+  const pts = await api(`/api/v1/ativos/${encodeURIComponent(ativoId)}/route?hours=24`).catch(() => []);
+  if (!pts.length) {
+    document.getElementById("route-modal-info").textContent = "Sem pontos salvos nas últimas 24h para este veículo.";
+    return;
+  }
+  const latlngs = pts.map(p => [p.lat, p.lng]);
+  const line = L.polyline(latlngs, { color: "#0047AB", weight: 4 }).addTo(routeLayer);
+  const last = pts[pts.length - 1];
+  L.circleMarker([last.lat, last.lng], { radius: 9, color: "#FFF", weight: 2, fillColor: "#D4A017", fillOpacity: 1 })
+    .bindPopup(`<b>${esc(placa)} (Atual)</b><br>${Math.round(last.velocidade || 0)} km/h • ${esc(last.cerca_atual_nome || "Em rota")}`)
+    .addTo(routeLayer).openPopup();
+  routeMap.fitBounds(line.getBounds(), { padding: [25, 25] });
+  document.getElementById("route-modal-info").textContent = `${pts.length} pontos capturados • Último GPS: ${last.data_hora_gps || "-"}`;
 }
 
 async function classifyTrip(id, excecao_tipo) {
@@ -479,14 +590,48 @@ async function classifyTrip(id, excecao_tipo) {
   loadDashboards();
 }
 
+function toggleCustomDates() {
+  const custom = document.getElementById("kpi-preset").value === "custom";
+  document.getElementById("kpi-start").style.display = custom ? "block" : "none";
+  document.getElementById("kpi-end").style.display = custom ? "block" : "none";
+}
+
+function initKpiMap() {
+  if (kpiMap) return;
+  kpiMap = L.map("kpi-map").setView([-24.28, -53.84], 10);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(kpiMap);
+}
+
+function selectKpiMetric(metric, cardEl) {
+  activeKpiMetric = metric;
+  document.querySelectorAll("#tab-kpis .kpi").forEach(c => c.style.borderColor = "#E2E8F0");
+  if (cardEl) cardEl.style.borderColor = "#0047AB";
+  const titles = { speed: "Velocidade Média", brake: "Frenagem Brusca (Aves Vivas)", security: "Eventos de Segurança", km: "Km Rodado / Atividade" };
+  document.getElementById("kpi-heat-title").textContent = titles[metric] || metric;
+  loadKpis();
+}
+
 async function loadKpis() {
-  const k = await api("/api/v1/kpis").catch(() => ({}));
+  const preset = document.getElementById("kpi-preset").value;
+  const start = document.getElementById("kpi-start").value;
+  const end = document.getElementById("kpi-end").value;
+  const perfil = document.getElementById("kpi-perfil").value;
+  const qs = new URLSearchParams({ preset, perfil_frota: perfil, metric: activeKpiMetric });
+  if (preset === "custom" && start && end) { qs.set("start", start); qs.set("end", end); }
+  const k = await api(`/api/v1/kpis?${qs.toString()}`).catch(() => ({}));
   document.getElementById("kpi-speed").textContent = k.velocidade_media_kmh ?? "--";
   document.getElementById("kpi-brake").textContent = k.frenagem_brusca_aves_24h ?? "--";
   document.getElementById("kpi-sec").textContent = k.eventos_seguranca_24h ?? "--";
   document.getElementById("kpi-km").textContent = k.km_rodado_7d ?? "--";
   const cats = Object.entries(k.eventos_por_categoria_24h || {});
-  document.getElementById("kpi-events-detail").innerHTML = cats.map(([c, q]) => `<div class="list-item"><span>${esc(c)}</span><span class="badge">${esc(q)}</span></div>`).join("") || "<small>Sem eventos nas últimas 24h</small>";
+  document.getElementById("kpi-events-detail").innerHTML = cats.map(([c, q]) => `<div class="list-item"><span>${esc(c)}</span><span class="badge">${esc(q)}</span></div>`).join("") || "<small>Sem eventos no período</small>";
+
+  initKpiMap();
+  if (kpiHeatLayer) { kpiMap.removeLayer(kpiHeatLayer); kpiHeatLayer = null; }
+  const pts = k.heatmap_points || [];
+  if (pts.length && typeof L.heatLayer === "function") {
+    kpiHeatLayer = L.heatLayer(pts, { radius: 22, blur: 16, maxZoom: 14 }).addTo(kpiMap);
+  }
 }
 
 async function loadVouchers() {
@@ -633,7 +778,7 @@ async function createUser(e) {
 }
 
 const updateTruck = (id, perfil_frota, base_cerca_id) => api(`/api/v1/ativos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ perfil_frota, base_cerca_id }) });
-const refreshAll = () => { loadFleet(); loadDashboards(); loadKpis(); loadMdm(); loadVouchers(); loadAdmin(); };
+const refreshAll = () => { loadFleet(); loadMapGeofences(); loadDashboards(); loadKpis(); loadMdm(); loadVouchers(); loadAdmin(); };
 
 boot();
 setInterval(() => { if (CURRENT_USER) loadFleet(); }, 300000);
