@@ -185,8 +185,15 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
   .badge { padding: 3px 8px; border-radius: 6px; font-size: .74rem; font-weight: 700; background: #E0F2FE; color: var(--cobalt); }
   .badge-warn { background: #FEF3C7; color: var(--gold-dark); }
   .msg { font-size: .85rem; font-weight: 600; color: var(--cobalt); margin-top: 6px; }
+  .desktop-only { display: none; }
+  .mobile-only { display: flex; }
+  .seg-bar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 10px; }
+  .seg-btn { min-height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-weight: 700; font-size: .82rem; white-space: nowrap; cursor: pointer; }
+  .seg-btn.active { background: var(--cobalt); color: #FFF; border-color: var(--cobalt); }
   @media (min-width: 768px) {
     body { padding-bottom: 24px; }
+    .desktop-only { display: flex; }
+    .mobile-only { display: none !important; }
     .nav-tabs { position: sticky; top: 61px; height: auto; border-top: 0; border-bottom: 2px solid var(--border); padding: 0 16px; }
     .nav-btn { flex: 0 0 auto; flex-direction: row; padding: 10px 18px; font-size: .9rem; gap: 6px; }
     .nav-btn.active { border-top: 0; border-bottom: 3px solid var(--gold); }
@@ -198,10 +205,10 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 </head>
 <body>
 <header class="topbar">
-  <div><h1>C.Vale • Telemetria &amp; Vouchers</h1><small id="sync-status">Acesso restrito</small></div>
+  <div><h1>C.Vale • Telemetria</h1><small id="sync-status">Acesso restrito</small></div>
   <div id="header-actions" style="display:none; gap:8px; align-items:center;">
-    <button class="btn btn-cyan" onclick="refreshAll()">Atualizar</button>
-    <button class="btn btn-gold" onclick="logout()">Sair</button>
+    <button class="btn btn-cyan btn-sm" onclick="refreshAll()">Atualizar</button>
+    <button class="btn btn-gold btn-sm desktop-only" onclick="logout()">Sair</button>
   </div>
 </header>
 
@@ -209,9 +216,10 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
   <button class="nav-btn active" data-tab="mapa"><span>🗺️</span>Mapa</button>
   <button class="nav-btn" data-tab="dashboards"><span>📊</span>Dashboards</button>
   <button class="nav-btn" data-tab="kpis"><span>⚡</span>KPIs</button>
-  <button class="nav-btn" data-tab="mdm"><span>🏡</span>MDM</button>
   <button class="nav-btn" data-tab="vouchers"><span>🎫</span>Vouchers</button>
-  <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none;"><span>⚙️</span>Admin</button>
+  <button class="nav-btn desktop-only" data-tab="mdm"><span>🏡</span>MDM</button>
+  <button class="nav-btn desktop-only" id="nav-admin-btn" data-tab="admin" style="display:none;"><span>⚙️</span>Admin</button>
+  <button class="nav-btn mobile-only" data-tab="mais"><span>☰</span>Mais</button>
 </nav>
 
 <main class="container">
@@ -232,7 +240,10 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
       <div class="card">
         <h2>
           <span>Frota em Tempo Real (5 min)</span>
-          <button id="btn-collect-now" class="btn btn-cyan btn-sm" style="display:none;" onclick="collectNow()">Coletar Agora</button>
+          <span style="display:flex; gap:6px;">
+            <button class="btn btn-primary btn-sm" type="button" onclick="toggleFocusPanel()">Focar &#9662;</button>
+            <button id="btn-collect-now" class="btn btn-cyan btn-sm" style="display:none;" onclick="collectNow()">Coletar</button>
+          </span>
         </h2>
         <div class="chips" id="profile-filters">
           <button class="chip active" data-profile="Todos">Todos</button>
@@ -241,16 +252,16 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           <button class="chip" data-profile="aves_vivas">Aves Vivas</button>
           <button class="chip" data-profile="peixe_vivo">Peixe Vivo</button>
           <button class="chip" data-profile="suinos">Suínos</button>
-          <button class="chip" id="btn-granja-filter" data-profile="__granja__">Descarregando Ração (Granjas)</button>
+          <button class="chip" id="btn-granja-filter" data-profile="__granja__">Em Granjas</button>
         </div>
-        <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom:8px;">
+        <div id="map-focus-panel" class="form-row" style="display:none; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom:8px;">
           <div style="display:flex; gap:6px;">
             <select id="map-fabrica-sel" aria-label="Selecionar fábrica"></select>
-            <button class="btn btn-primary btn-sm" type="button" onclick="focusMapGeofence('map-fabrica-sel')">Focar Fábrica</button>
+            <button class="btn btn-primary btn-sm" type="button" onclick="focusMapGeofence('map-fabrica-sel')">Fábrica</button>
           </div>
           <div style="display:flex; gap:6px;">
             <select id="map-produtor-sel" aria-label="Selecionar produtor"></select>
-            <button class="btn btn-gold btn-sm" type="button" onclick="focusMapGeofence('map-produtor-sel')">Focar Núcleo</button>
+            <button class="btn btn-gold btn-sm" type="button" onclick="focusMapGeofence('map-produtor-sel')">Núcleo</button>
           </div>
         </div>
         <div id="map"></div>
@@ -264,11 +275,19 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
     </section>
 
     <section id="tab-dashboards" class="view">
-      <div class="grid grid-2">
-        <div class="card"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual e rota.</small><div id="list-deliveries"></div></div>
-        <div class="card"><h2>Viagens (Balança a Balança)</h2><div id="list-trips"></div></div>
-        <div class="card"><h2>Visitas a POI (Posto / Borracharia / Lavador)</h2><div id="list-pois"></div></div>
+      <div class="seg-bar" role="tablist">
+        <button class="seg-btn active" onclick="switchDashSeg('queue', this)">Fila Fábrica</button>
+        <button class="seg-btn" onclick="switchDashSeg('deliveries', this)">Entregas Ração</button>
+        <button class="seg-btn" onclick="switchDashSeg('trips', this)">Viagens</button>
+        <button class="seg-btn" onclick="switchDashSeg('pois', this)">POIs</button>
       </div>
+      <div id="dash-seg-queue" class="grid grid-2">
+        <div class="card"><h2>Em Fila Agora (Entrada &amp; Permanência)</h2><div id="list-queue-open"></div></div>
+        <div class="card"><h2>Histórico de Saídas (Threshold Anti-Jitter)</h2><div id="list-queue-closed"></div></div>
+      </div>
+      <div id="dash-seg-deliveries" class="card" style="display:none;"><h2>Entregas de Ração (&ge;10 min em Granja)</h2><small style="color:#475569;display:block;margin-bottom:6px;">Clique no caminhão para ver local atual e rota.</small><div id="list-deliveries"></div></div>
+      <div id="dash-seg-trips" class="card" style="display:none;"><h2>Viagens (Balança a Balança)</h2><div id="list-trips"></div></div>
+      <div id="dash-seg-pois" class="card" style="display:none;"><h2>Visitas a POI (Posto / Borracharia / Lavador)</h2><div id="list-pois"></div></div>
     </section>
 
     <!-- Modal Rota & Local do Veículo (Dashboards) -->
@@ -415,6 +434,16 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         </div>
       </div>
     </section>
+    <section id="tab-mais" class="view">
+      <div class="card">
+        <h2>Mais Opções</h2>
+        <div class="form-row">
+          <button class="btn btn-primary" type="button" onclick="openSubTab('mdm')">🏡 Auditoria MDM (Granjas)</button>
+          <button id="mais-admin-btn" class="btn btn-cyan" type="button" style="display:none;" onclick="openSubTab('admin')">⚙️ Administração &amp; Frota</button>
+          <button class="btn btn-gold" type="button" onclick="logout()">Sair da Conta</button>
+        </div>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -432,6 +461,25 @@ async function api(path, opts = {}) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
   return data;
+}
+
+function openSubTab(tabName) {
+  document.querySelectorAll(".nav-btn, .view").forEach(el => el.classList.remove("active"));
+  document.getElementById(`tab-${tabName}`).classList.add("active");
+  if (tabName === "mdm") { initMdmMap(); setTimeout(() => mdmMap.invalidateSize(), 120); }
+}
+
+function toggleFocusPanel() {
+  const el = document.getElementById("map-focus-panel");
+  el.style.display = el.style.display === "none" ? "grid" : "none";
+}
+
+function switchDashSeg(seg, btnEl) {
+  document.querySelectorAll("#tab-dashboards .seg-btn").forEach(b => b.classList.remove("active"));
+  if (btnEl) btnEl.classList.add("active");
+  ["queue", "deliveries", "trips", "pois"].forEach(s => {
+    document.getElementById(`dash-seg-${s}`).style.display = s === seg ? (s === "queue" ? "grid" : "block") : "none";
+  });
 }
 
 document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
@@ -530,7 +578,8 @@ function showApp() {
   document.getElementById("header-actions").style.display = "flex";
   document.getElementById("voucher-create-card").style.display = isSup ? "block" : "none";
   document.getElementById("btn-collect-now").style.display = isSup ? "inline-block" : "none";
-  document.getElementById("nav-admin-btn").style.display = isAdm ? "flex" : "none";
+  document.getElementById("nav-admin-btn").style.display = isAdm ? "" : "none";
+  document.getElementById("mais-admin-btn").style.display = isAdm ? "block" : "none";
   document.getElementById("data-exec").value = new Date().toISOString().slice(0, 10);
   initMap();
   refreshAll();
@@ -550,7 +599,20 @@ async function collectNow() {
 }
 
 async function loadDashboards() {
-  const [deliv, trips, pois] = await Promise.all([api("/api/v1/feed-deliveries"), api("/api/v1/trips"), api("/api/v1/poi-visits")].map(p => p.catch(() => [])));
+  const [queue, deliv, trips, pois] = await Promise.all([
+    api("/api/v1/factory-queue"),
+    api("/api/v1/feed-deliveries"),
+    api("/api/v1/trips"),
+    api("/api/v1/poi-visits"),
+  ].map(p => p.catch(() => ([]))));
+  const qOpen = (queue && queue.em_fila) || [];
+  const qClosed = (queue && queue.historico_saidas) || [];
+  document.getElementById("list-queue-open").innerHTML = qOpen.map(q => {
+    const mins = Number(q.tempo_atual_min || 0);
+    const cls = mins >= 60 ? "badge-warn" : "";
+    return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b> • ${esc(q.cerca_nome)}<br><small style="color:#475569">Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}</small></div><span class="badge ${cls}">${esc(mins)} min</span></div>`;
+  }).join("") || "<small>Nenhum veículo em fila no momento</small>";
+  document.getElementById("list-queue-closed").innerHTML = qClosed.map(q => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b> • ${esc(q.cerca_nome)}<br><small style="color:#475569">Saída: ${new Date(q.exited_at).toLocaleTimeString("pt-BR")}</small></div><span class="badge">${esc(q.permanencia_min || 0)} min</span></div>`).join("") || "<small>Sem saídas recentes</small>";
   document.getElementById("list-deliveries").innerHTML = deliv.map(d => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(d.ativo_wikidados_id)}','${esc(d.placa)}')"><div><b>${esc(d.placa)}</b> • ${esc(d.granja_nome)}</div><span class="badge">${esc(d.permanencia_min)} min</span></div>`).join("") || "<small>Sem entregas registradas</small>";
   const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
   document.getElementById("list-trips").innerHTML = trips.map(t => `<div class="list-item"><div style="cursor:pointer;" onclick="openVehicleRoute('${esc(t.ativo_wikidados_id)}','${esc(t.placa)}')"><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(t.id)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(t.id)}','reparo')">Reparo</button></div>` : ""}</div>`).join("") || "<small>Sem viagens registradas</small>";

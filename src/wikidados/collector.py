@@ -22,6 +22,8 @@ class CollectorRepoProtocol(Protocol):
     def insert_snapshots(self, rows: list[dict[str, Any]]) -> int: ...
     def get_open_cerca_event(self, ativo_wikidados_id: str) -> dict[str, Any] | None: ...
     def open_cerca_event(self, **kwargs: Any) -> None: ...
+    def increment_cerca_miss(self, event_id: int, outside_at: datetime) -> int: ...
+    def reset_cerca_miss(self, event_id: int) -> None: ...
     def close_cerca_event(self, event_id: int, exited_at: datetime, permanencia_min: float) -> None: ...
     def get_open_trip(self, ativo_wikidados_id: str) -> dict[str, Any] | None: ...
     def open_trip(self, **kwargs: Any) -> None: ...
@@ -98,9 +100,15 @@ def _infer_trip_type(origem_cat: str, destino_cat: str) -> str:
 class TelemetryProcessor:
     """Processa snapshots de 5 min: cercas, viagens nas Balanças, entregas de ração (>=10 min) e exceções."""
 
-    def __init__(self, repo: CollectorRepoProtocol, min_delivery_minutes: float = 10.0) -> None:
+    def __init__(
+        self,
+        repo: CollectorRepoProtocol,
+        min_delivery_minutes: float = 10.0,
+        exit_threshold: int = 2,
+    ) -> None:
         self._repo = repo
         self._min_delivery_minutes = min_delivery_minutes
+        self._exit_threshold = max(1, exit_threshold)
 
     def process_positions(self, positions: list[dict[str, Any]], now_utc: datetime | None = None) -> dict[str, int]:
         now = now_utc or datetime.now(timezone.utc)
@@ -152,46 +160,63 @@ class TelemetryProcessor:
                 }
             )
 
-            # 1. Transição de Geocerca (ENTRADA / SAIDA)
+            # 1. Transição de Geocerca (ENTRADA / SAIDA com threshold anti-jitter)
             open_ev = self._repo.get_open_cerca_event(ativo_id)
-            if open_ev and open_ev["cerca_wikidados_id"] != cerca_id:
-                perm_min = max(0.0, (now - open_ev["entered_at"]).total_seconds() / 60.0)
-                self._repo.close_cerca_event(open_ev["id"], now, round(perm_min, 1))
+            if open_ev:
+                if open_ev["cerca_wikidados_id"] == cerca_id:
+                    if int(open_ev.get("miss_count") or 0) > 0:
+                        self._repo.reset_cerca_miss(open_ev["id"])
+                else:
+                    should_close = False
+                    exit_ts = now
+                    if cerca_id:
+                        # Entrou diretamente em outra cerca -> fecha anterior na hora
+                        should_close = True
+                    else:
+                        # Fora de qualquer cerca: aplica threshold anti-jitter
+                        new_misses = self._repo.increment_cerca_miss(open_ev["id"], now)
+                        if new_misses >= self._exit_threshold:
+                            should_close = True
+                            exit_ts = open_ev.get("last_outside_at") or now
 
-                # Entrega de ração automática se caminhão de ração ficou >= 10 min em AVICULTURA
-                if (
-                    open_ev.get("cerca_role") == "granja"
-                    and perfil.startswith("racao")
-                    and perm_min >= self._min_delivery_minutes
-                ):
-                    self._repo.create_feed_delivery(
-                        id=str(uuid.uuid4()),
-                        ativo_wikidados_id=ativo_id,
-                        placa=placa,
-                        perfil_frota=perfil,
-                        origem_nome=ativo_meta.get("base_cerca_id") or "Fábrica C.Vale",
-                        granja_cerca_id=open_ev["cerca_wikidados_id"],
-                        granja_nome=open_ev["cerca_nome"],
-                        chegada_at=open_ev["entered_at"],
-                        saida_at=now,
-                        permanencia_min=round(perm_min, 1),
-                    )
-                    deliveries_created += 1
+                    if should_close:
+                        perm_min = max(0.0, (exit_ts - open_ev["entered_at"]).total_seconds() / 60.0)
+                        self._repo.close_cerca_event(open_ev["id"], exit_ts, round(perm_min, 1))
 
-                # Regra das Balanças: saída de Balança inicia viagem oficial
-                if open_ev.get("cerca_role") == "balanca" and not self._repo.get_open_trip(ativo_id):
-                    self._repo.open_trip(
-                        id=str(uuid.uuid4()),
-                        ativo_wikidados_id=ativo_id,
-                        placa=placa,
-                        perfil_frota=perfil,
-                        origem_cerca_id=open_ev["cerca_wikidados_id"],
-                        origem_nome=open_ev["cerca_nome"],
-                        started_at=now,
-                        last_lat=lat_f,
-                        last_lng=lng_f,
-                    )
-                open_ev = None
+                        # Entrega de ração automática se caminhão de ração ficou >= 10 min em AVICULTURA
+                        if (
+                            open_ev.get("cerca_role") == "granja"
+                            and perfil.startswith("racao")
+                            and perm_min >= self._min_delivery_minutes
+                        ):
+                            self._repo.create_feed_delivery(
+                                id=str(uuid.uuid4()),
+                                ativo_wikidados_id=ativo_id,
+                                placa=placa,
+                                perfil_frota=perfil,
+                                origem_nome=ativo_meta.get("base_cerca_id") or "Fábrica C.Vale",
+                                granja_cerca_id=open_ev["cerca_wikidados_id"],
+                                granja_nome=open_ev["cerca_nome"],
+                                chegada_at=open_ev["entered_at"],
+                                saida_at=exit_ts,
+                                permanencia_min=round(perm_min, 1),
+                            )
+                            deliveries_created += 1
+
+                        # Regra das Balanças: saída de Balança inicia viagem oficial
+                        if open_ev.get("cerca_role") == "balanca" and not self._repo.get_open_trip(ativo_id):
+                            self._repo.open_trip(
+                                id=str(uuid.uuid4()),
+                                ativo_wikidados_id=ativo_id,
+                                placa=placa,
+                                perfil_frota=perfil,
+                                origem_cerca_id=open_ev["cerca_wikidados_id"],
+                                origem_nome=open_ev["cerca_nome"],
+                                started_at=exit_ts,
+                                last_lat=lat_f,
+                                last_lng=lng_f,
+                            )
+                        open_ev = None
 
             if matched and not open_ev:
                 self._repo.open_cerca_event(

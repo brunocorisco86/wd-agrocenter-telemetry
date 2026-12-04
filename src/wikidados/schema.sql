@@ -117,8 +117,13 @@ CREATE TABLE IF NOT EXISTS wikidados.eventos_cerca (
     cerca_role TEXT NOT NULL DEFAULT '',
     entered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     exited_at TIMESTAMPTZ,
-    permanencia_min DOUBLE PRECISION
+    permanencia_min DOUBLE PRECISION,
+    miss_count INTEGER NOT NULL DEFAULT 0,
+    last_outside_at TIMESTAMPTZ
 );
+
+ALTER TABLE wikidados.eventos_cerca ADD COLUMN IF NOT EXISTS miss_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wikidados.eventos_cerca ADD COLUMN IF NOT EXISTS last_outside_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_eventos_cerca_open
     ON wikidados.eventos_cerca (ativo_wikidados_id, exited_at);

@@ -56,6 +56,7 @@ class VoucherRepoProtocol(Protocol):
     def set_trip_exception(self, trip_id: str, excecao_tipo: str, excecao_nota: str = "") -> dict[str, Any] | None: ...
     def list_feed_deliveries(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def list_factory_queue(self, limit: int = 40) -> dict[str, list[dict[str, Any]]]: ...
     def get_ativo_route(self, ativo_wikidados_id: str, hours: int = 24, limit: int = 300) -> list[dict[str, Any]]: ...
     def list_map_geofences(self) -> list[dict[str, Any]]: ...
     def get_kpis_summary(
@@ -375,6 +376,11 @@ def create_app(
     def get_poi_visits(request: Request) -> list[dict[str, Any]]:
         _require_role(request, "user")
         return db_repo.list_poi_visits()
+
+    @app.get("/api/v1/factory-queue")
+    def get_factory_queue(request: Request) -> dict[str, list[dict[str, Any]]]:
+        _require_role(request, "user")
+        return db_repo.list_factory_queue()
 
     @app.get("/api/v1/kpis")
     def get_kpis(

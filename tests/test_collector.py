@@ -71,9 +71,24 @@ class FakeCollectorRepo:
         return self.open_events.get(ativo_wikidados_id)
 
     def open_cerca_event(self, **kwargs: Any) -> None:
-        ev = {"id": self._seq, **kwargs}
+        ev = {"id": self._seq, "miss_count": 0, "last_outside_at": None, **kwargs}
         self._seq += 1
         self.open_events[kwargs["ativo_wikidados_id"]] = ev
+
+    def increment_cerca_miss(self, event_id: int, outside_at: datetime) -> int:
+        for ev in self.open_events.values():
+            if ev["id"] == event_id:
+                ev["miss_count"] += 1
+                if ev["last_outside_at"] is None:
+                    ev["last_outside_at"] = outside_at
+                return ev["miss_count"]
+        return 0
+
+    def reset_cerca_miss(self, event_id: int) -> None:
+        for ev in self.open_events.values():
+            if ev["id"] == event_id:
+                ev["miss_count"] = 0
+                ev["last_outside_at"] = None
 
     def close_cerca_event(self, event_id: int, exited_at: datetime, permanencia_min: float) -> None:
         for k, v in list(self.open_events.items()):
@@ -130,8 +145,11 @@ def test_balanca_trip_internal_zone_and_feed_delivery() -> None:
 
     # 3. Entra na Granja N101 e permanece 12 min
     proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.50, "longitude": -53.80, "velocidade": 0}}], now_utc=t0 + timedelta(minutes=25))
-    # Sai da Granja N101 -> registra entrega de ração (>= 10 min)
+    # 1a leitura fora da cerca -> jitter não fecha ainda
     proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.55, "longitude": -53.80, "velocidade": 50}}], now_utc=t0 + timedelta(minutes=37))
+    assert len(repo.deliveries) == 0
+    # 2a leitura consecutiva fora da cerca -> confirma saída e registra entrega de ração (>= 10 min)
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.57, "longitude": -53.80, "velocidade": 50}}], now_utc=t0 + timedelta(minutes=42))
     assert len(repo.deliveries) == 1
     assert repo.deliveries[0]["granja_nome"] == "GRANJA N101"
 
@@ -139,6 +157,23 @@ def test_balanca_trip_internal_zone_and_feed_delivery() -> None:
     proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.60, "longitude": -53.80, "velocidade": 5}}], now_utc=t0 + timedelta(minutes=45))
     assert len(repo.closed_trips) == 1
     assert repo.closed_trips[0]["km_rodado"] > 20.0
+
+
+def test_geofence_exit_threshold_resets_on_return() -> None:
+    repo = FakeCollectorRepo()
+    proc = TelemetryProcessor(repo, min_delivery_minutes=10.0, exit_threshold=2)
+    t0 = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+    # Entra na Balança 1
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.30, "longitude": -53.80, "velocidade": 5}}], now_utc=t0)
+    # Oscila 1 vez fora -> não fecha nem abre viagem
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.33, "longitude": -53.80, "velocidade": 10}}], now_utc=t0 + timedelta(minutes=5))
+    assert repo.open_events["a1"]["miss_count"] == 1
+    assert "a1" not in repo.open_trips
+    # Retorna para a cerca -> zera miss_count
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.30, "longitude": -53.80, "velocidade": 2}}], now_utc=t0 + timedelta(minutes=10))
+    assert repo.open_events["a1"]["miss_count"] == 0
+    assert len(repo.closed_events) == 0
 
 
 def test_classify_telemetry_and_exception() -> None:

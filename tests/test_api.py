@@ -222,6 +222,9 @@ class FakeVoucherRepo:
     def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]:
         return [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "cerca_nome": "POSTO C.VALE", "cerca_categoria": "POSTOS DE COMBUSTIVEL"}]
 
+    def list_factory_queue(self, limit: int = 40) -> dict[str, list[dict[str, Any]]]:
+        return {"em_fila": [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "cerca_nome": "EXPEDICAO FABRICA 2", "tempo_atual_min": 25.0}], "historico_saidas": []}
+
     def get_ativo_route(self, ativo_wikidados_id: str, hours: int = 24, limit: int = 300) -> list[dict[str, Any]]:
         return [{"lat": -24.28, "lng": -53.84, "velocidade": 45.0, "cerca_atual_nome": "Fábrica 2", "data_hora_gps": "04-12-2026 16:00:00"}]
 
@@ -321,6 +324,7 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.get("/api/v1/kpis?preset=7d&perfil_frota=racao_frango&metric=brake").json()["heatmap_points"] == [[-24.28, -53.84, 0.8]]
     assert client.get("/api/v1/map/geofences").json()[0]["nome"] == "EXPEDICAO FABRICA 2"
     assert len(client.get("/api/v1/ativos/ativo-1/route").json()) == 1
+    assert client.get("/api/v1/factory-queue").json()["em_fila"][0]["cerca_nome"] == "EXPEDICAO FABRICA 2"
     assert client.patch("/api/v1/ativos/ativo-1", json={"perfil_frota": "racao_peixe", "base_cerca_id": "Fábrica 3"}).json()["perfil_frota"] == "racao_peixe"
 
     # 7. Bulk Garagem, Export/Import CSV e Auditoria MDM (1:1 nucleo <-> N+nucleo)

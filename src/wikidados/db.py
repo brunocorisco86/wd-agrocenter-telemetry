@@ -573,6 +573,68 @@ class PostgresVoucherRepository:
                 )
             conn.commit()
 
+    def increment_cerca_miss(self, event_id: int, outside_at: datetime) -> int:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE wikidados.eventos_cerca
+                    SET miss_count = miss_count + 1,
+                        last_outside_at = COALESCE(last_outside_at, %s)
+                    WHERE id = %s
+                    RETURNING miss_count
+                    """,
+                    (outside_at, event_id),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return int(row["miss_count"]) if row else 0
+
+    def reset_cerca_miss(self, event_id: int) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE wikidados.eventos_cerca SET miss_count = 0, last_outside_at = NULL WHERE id = %s",
+                    (event_id,),
+                )
+            conn.commit()
+
+    def list_factory_queue(self, limit: int = 40) -> dict[str, list[dict[str, Any]]]:
+        """Fila atual (em_fila) e histórico recente de saídas em fábricas/esperas/balanças."""
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, cerca_role,
+                           entered_at, ROUND((EXTRACT(EPOCH FROM (NOW() - entered_at)) / 60.0)::numeric, 1) AS tempo_atual_min
+                    FROM wikidados.eventos_cerca
+                    WHERE exited_at IS NULL
+                      AND (cerca_role IN ('fabrica', 'zona_interna', 'balanca')
+                           OR UPPER(cerca_categoria) LIKE '%%FABRICA%%'
+                           OR UPPER(cerca_categoria) LIKE '%%ABATEDOURO%%')
+                    ORDER BY entered_at ASC
+                    LIMIT %s
+                    """,
+                    (limit,),
+                )
+                em_fila = cur.fetchall()
+                cur.execute(
+                    """
+                    SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, cerca_role,
+                           entered_at, exited_at, permanencia_min
+                    FROM wikidados.eventos_cerca
+                    WHERE exited_at IS NOT NULL
+                      AND (cerca_role IN ('fabrica', 'zona_interna', 'balanca')
+                           OR UPPER(cerca_categoria) LIKE '%%FABRICA%%'
+                           OR UPPER(cerca_categoria) LIKE '%%ABATEDOURO%%')
+                    ORDER BY exited_at DESC
+                    LIMIT %s
+                    """,
+                    (limit,),
+                )
+                historico_saidas = cur.fetchall()
+        return {"em_fila": em_fila, "historico_saidas": historico_saidas}
+
     def list_poi_visits(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as conn:
             with conn.cursor() as cur:
