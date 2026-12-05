@@ -192,7 +192,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
   #map { width: 100%; height: calc(100dvh - 245px); min-height: 360px; border-radius: var(--radius); border: 1px solid var(--border); z-index: 1; }
   .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: .78rem; color: var(--muted); }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
-  .btn { min-height: 44px; padding: 0 14px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; font-size: .85rem; }
+  .btn { min-height: 44px; padding: 0 14px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; font-size: .85rem; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
   .btn-primary { background: var(--cobalt); color: #FFF; }
   .btn-cyan { background: var(--cyan); color: #0F172A; }
   .btn-gold { background: var(--gold); color: #FFF; }
@@ -347,7 +347,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
             <button class="btn btn-gold btn-sm" type="button" onclick="exportDeliveriesXlsx()">Planilha (.xlsx)</button>
           </span>
         </h2>
-        <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items:center;">
+        <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items:center;">
           <input id="deliv-search" placeholder="Pesquisar produtor, núcleo ou placa..." oninput="renderDeliveriesTable()" style="min-height:38px;">
           <input id="deliv-uid-input" placeholder="Extrair entrega por UID (ex: 8+ chars)..." style="min-height:38px;">
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -735,6 +735,7 @@ document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
   btn.classList.add("active");
   document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
   if (btn.dataset.tab === "mapa" && map) setTimeout(() => map.invalidateSize(), 120);
+  if (btn.dataset.tab === "dashboards") { initQueueMap(); setTimeout(() => { if (queueMap) { queueMap.invalidateSize(); renderQueueSections(); } }, 120); }
   if (btn.dataset.tab === "mdm") { initMdmMap(); setTimeout(() => mdmMap.invalidateSize(), 120); }
   if (btn.dataset.tab === "kpis") { initKpiMap(); setTimeout(() => kpiMap.invalidateSize(), 120); loadKpis(); }
 });
@@ -967,7 +968,8 @@ function renderQueueSections() {
   document.getElementById("list-queue-closed").innerHTML = closedFiltered.length
     ? closedFiltered.map(q => {
         const mins = Number(q.permanencia_min || 0);
-        const dt = `Saída: ${new Date(q.exited_at).toLocaleTimeString("pt-BR")}`;
+        const dtObj = q.exited_at ? new Date(q.exited_at) : null;
+        const dt = (dtObj && !isNaN(dtObj)) ? `Saída: ${dtObj.toLocaleTimeString("pt-BR")}` : "Saída recente";
         return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b><br><small style="color:#475569">${dt}</small></div><span class="badge">${esc(mins)} min</span></div>`;
       }).join("")
     : "<small>Sem saídas recentes nesta unidade</small>";

@@ -1,0 +1,113 @@
+{
+  "generated_at": "2026-12-05T01:35:00-03:00",
+  "source_dir": "images/screenshots",
+  "viewports": {
+    "desktop": "1280x800",
+    "mobile": "390x844"
+  },
+  "brand_palette": {
+    "cobalt": "#0047AB",
+    "cyan": "#00A8E8",
+    "gold": "#D4A017",
+    "background": "#F8FAFC",
+    "surface": "#FFFFFF"
+  },
+  "screens": [
+    {
+      "id": "01_login",
+      "title": "Autenticação RBAC",
+      "files": ["01_login_desktop_1280x800.png", "01_login_mobile_390x844.png"],
+      "components": ["topbar", "login-card", "username", "password", "submit-btn"],
+      "mobile_first_notes": "Card centralizado com inputs >= 44px de altura"
+    },
+    {
+      "id": "02_mapa",
+      "title": "Frota em Tempo Real (5 min)",
+      "files": ["02_mapa_desktop_1280x800.png", "02_mapa_mobile_390x844.png"],
+      "components": ["alarm-btn", "refresh-btn", "focus-select", "export-kmz", "export-png", "collect-btn", "profile-chips", "leaflet-map", "legend", "bottom-nav"],
+      "mobile_first_notes": "Chips com scroll horizontal e barra de navegação fixa no rodapé em 390x844"
+    },
+    {
+      "id": "03_fila_fabrica",
+      "title": "Dashboards — Fila da Fábrica",
+      "files": ["03_fila_fabrica_desktop_1280x800.png", "03_fila_fabrica_mobile_390x844.png"],
+      "components": ["unit-chips", "patio-leaflet-map", "numbered-arrival-pins", "queue-open-list", "queue-closed-history"],
+      "visual_findings_fixed": [
+        "Corrigido Invalid Date no histórico quando exited_at está ausente",
+        "Adicionado queueMap.invalidateSize() ao entrar na aba Dashboards para evitar tiles cinzas"
+      ]
+    },
+    {
+      "id": "04_entregas_racao",
+      "title": "Dashboards — Entregas de Ração (>= 10 min)",
+      "files": ["04_entregas_racao_desktop_1280x800.png", "04_entregas_racao_mobile_390x844.png"],
+      "components": ["preset-select", "export-xlsx", "producer-search", "uid-extractor", "fleet-type-chips", "sortable-table"],
+      "visual_findings_fixed": [
+        "Inputs de pesquisa e UID empilhados em 1fr no mobile (< 640px) para evitar corte de placeholder"
+      ]
+    },
+    {
+      "id": "05_viagens",
+      "title": "Dashboards — Viagens (Balança a Balança)",
+      "files": ["05_viagens_desktop_1280x800.png", "05_viagens_mobile_390x844.png"],
+      "components": ["preset-select", "export-xlsx", "uid-extractor", "trips-list", "exception-buttons-casa-reparo"]
+    },
+    {
+      "id": "06_rodagem_km",
+      "title": "Dashboards — Rodagem / Km",
+      "files": ["06_rodagem_km_desktop_1280x800.png", "06_rodagem_km_mobile_390x844.png"],
+      "components": ["kpi-km-total", "kpi-total-viagens", "kpi-media-km", "table-by-fleet-type", "table-by-truck"]
+    },
+    {
+      "id": "07_pois",
+      "title": "Dashboards — Visitas a POIs (> 3 min, buffer 50m)",
+      "files": ["07_pois_desktop_1280x800.png", "07_pois_mobile_390x844.png"],
+      "components": ["preset-select", "export-xlsx", "grouped-poi-list"]
+    },
+    {
+      "id": "08_auditoria",
+      "title": "Dashboards — Auditoria de Visitas (Entrada em Geocercas)",
+      "files": ["08_auditoria_desktop_1280x800.png", "08_auditoria_mobile_390x844.png"],
+      "components": ["filter-granja", "filter-placa", "filter-role", "preset-select", "export-xlsx", "audit-list"]
+    },
+    {
+      "id": "09_alarmes",
+      "title": "Dashboards — Alarmes de Pátio (> 300 min)",
+      "files": ["09_alarmes_desktop_1280x800.png", "09_alarmes_mobile_390x844.png"],
+      "components": ["topbar-alarm-pill", "alarms-list"]
+    },
+    {
+      "id": "10_kpis",
+      "title": "KPIs — Velocidade, Frenagem e Segurança",
+      "files": ["10_kpis_desktop_1280x800.png", "10_kpis_mobile_390x844.png"],
+      "components": ["preset-select", "fleet-select", "export-kmz-xlsx", "compact-3-kpi-grid", "kpi-map-expand-btn", "kpi-legend", "event-category-cards"]
+    },
+    {
+      "id": "11_mdm",
+      "title": "Auditoria MDM — Granjas (MTech <-> N+Inteiro)",
+      "files": ["11_mdm_desktop_1280x800.png", "11_mdm_mobile_390x844.png"],
+      "components": ["sync-geofences-btn", "import-mtech-btn", "status-badges", "mdm-filter", "mdm-list-with-create-200m-btn", "mdm-leaflet-map"]
+    },
+    {
+      "id": "12_vouchers",
+      "title": "Vouchers de Rastreio",
+      "files": ["12_vouchers_desktop_1280x800.png", "12_vouchers_mobile_390x844.png"],
+      "components": ["sync-catalogs-btn", "voucher-create-form-multi-aviarios", "clear-all-vouchers-btn", "vouchers-table-pwa-link-delete"],
+      "visual_findings_fixed": [
+        "Adicionado white-space:nowrap e inline-flex em .btn para evitar quebra nos botões Sair e Limpar Todos"
+      ]
+    },
+    {
+      "id": "13_admin",
+      "title": "Administração — Usuários, Regras de Viagem & Fila e Frota",
+      "files": ["13_admin_desktop_1280x800.png", "13_admin_mobile_390x844.png"],
+      "components": ["create-user-form", "users-list", "min-trip-km-input", "default-queue-unit-select", "bulk-garagem-form", "fleet-csv-export-import", "trucks-admin-list"]
+    },
+    {
+      "id": "14_pwa_produtor",
+      "title": "PWA Público do Produtor (/r/{voucher_token})",
+      "files": ["14_pwa_produtor_desktop_1280x800.png", "14_pwa_produtor_mobile_390x844.png"],
+      "components": ["status-badge", "leaflet-route-map", "veiculo", "origem", "destinatarios", "nucleos-aviarios", "extensionista", "validade", "velocidade"]
+    }
+  ]
+}

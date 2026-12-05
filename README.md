@@ -39,6 +39,7 @@ Executa apenas 3 requisições `GET` leves (`/ativo/resumo`, `/cerca/lista`, `/e
 | [CHANGELOG.md](CHANGELOG.md) | Histórico de versões e entregas |
 | [docs/REGRAS_NEGOCIO_ROTAS.md](docs/REGRAS_NEGOCIO_ROTAS.md) | Catálogo **aditivo** das regras de negócio de cada rota da API WikiDados v2 |
 | [docs/MER_DER.md](docs/MER_DER.md) | Modelo Entidade-Relacionamento (schema `wikidados` no PostgreSQL existente) |
+| [docs/UI_SCREENSHOTS_CONTEXT.json](docs/UI_SCREENSHOTS_CONTEXT.json) | Inventário JSON das 14 telas (Desktop `1280x800` e Mobile `390x844`) extraído de `images/screenshots/` |
 | [docs/adr/0001-arquitetura-voucher-via-entrega-sequenciada-webhook.md](docs/adr/0001-arquitetura-voucher-via-entrega-sequenciada-webhook.md) | ADR-001: Voucher via Entrega Sequenciada + Webhook |
 | [docs/adr/0002-stack-ponytail-e-restricoes-vps-hostinger.md](docs/adr/0002-stack-ponytail-e-restricoes-vps-hostinger.md) | ADR-002: Stack Ponytail e restrições da VPS Hostinger |
 | [docs/superpowers/specs/2026-12-04-wikidados-voucher-design.md](docs/superpowers/specs/2026-12-04-wikidados-voucher-design.md) | Design Spec (Superpowers) |
