@@ -3,8 +3,9 @@
 .env.*
 !.env.example
 
-# Skills locais de agentes (mantidas fora do repositório remoto)
+# Skills locais e grafo de código (mantidos fora do repositório remoto)
 .agents/
+graphify-out/
 
 # Ambiente virtual e Python
 .venv/

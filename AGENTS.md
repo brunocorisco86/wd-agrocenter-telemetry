@@ -16,6 +16,9 @@ Embora `.agents/` esteja no `.gitignore` para manter o repositório remoto limpo
    - Sempre validar design/spec antes de codar e aplicar TDD + verificação antes de concluir.
 3. **ELI5 (`.agents/skills/eli5`)**:
    - Usar para construir relatórios executivos visuais (HTML com analogias simples e pouco texto) destinados à gerência.
+4. **Graphify (`graphify-out/`, ignorada no Git)**:
+   - Sempre que `graphify-out/graph.json` existir, consultar primeiro via `graphify query "<pergunta>" --budget 1500` (ou `graphify path` / `graphify explain`) para reduzir consumo de tokens antes de ler arquivos inteiros.
+   - Ao fechar a sessão do dia (após alterações de código), atualizar o grafo incrementalmente com `/graphify --update` (re-extração AST).
 
 ## 2. Regras Inegociáveis de Segurança e Operação
 
