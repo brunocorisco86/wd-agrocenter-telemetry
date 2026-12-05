@@ -514,10 +514,14 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         <div class="card">
           <h2>
             <span>Auditoria MDM • Granjas (MTech &harr; N+Inteiro)</span>
-            <label class="btn btn-cyan btn-sm" style="display:inline-flex; align-items:center; margin:0; cursor:pointer;">
-              Importar MTech (.xlsx/.csv)<input type="file" accept=".xlsx,.csv,.txt" style="display:none;" onchange="importMdmCsv(this)">
-            </label>
+            <span style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" id="btn-sync-mdm" type="button" onclick="syncGeofencesMdm()">Atualizar Geocercas</button>
+              <label class="btn btn-cyan btn-sm" style="display:inline-flex; align-items:center; margin:0; cursor:pointer;">
+                Importar MTech (.xlsx/.csv)<input type="file" accept=".xlsx,.csv,.txt" style="display:none;" onchange="importMdmCsv(this)">
+              </label>
+            </span>
           </h2>
+          <div id="mdm-msg" class="msg"></div>
           <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
             <span class="badge" id="mdm-total">0 núcleos</span>
             <span class="badge" id="mdm-ok">0 cadastrados</span>
@@ -1319,6 +1323,22 @@ function initMdmMap() {
   mdmMap = L.map("mdm-map").setView([-24.28, -53.84], 10);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(mdmMap);
   mdmLayer = L.layerGroup().addTo(mdmMap);
+}
+
+async function syncGeofencesMdm() {
+  const msg = document.getElementById("mdm-msg");
+  const btn = document.getElementById("btn-sync-mdm");
+  if (btn) btn.disabled = true;
+  if (msg) msg.textContent = "Sincronizando geocercas com a WikiDados...";
+  try {
+    const res = await api("/api/v1/sync", { method: "POST" });
+    await Promise.all([loadMdm(), loadMapGeofences()]);
+    if (msg) msg.textContent = `Geocercas atualizadas: ${res.cercas_sincronizadas} cercas sincronizadas.`;
+  } catch (err) {
+    if (msg) msg.textContent = err.message || "Erro ao sincronizar geocercas.";
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function loadMdm() {
