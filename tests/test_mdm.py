@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from wikidados.mdm import parse_mtech_csv, parse_mtech_xlsx
+from wikidados.mdm import parse_mtech_bundle_xlsx, parse_mtech_csv, parse_mtech_xlsx
 
 
 def test_parse_mtech_csv_skips_empty_nucleo_and_aggregates() -> None:
@@ -29,3 +29,14 @@ def test_parse_real_export_xlsx_if_present() -> None:
     assert 350 <= len(items) <= 423
     assert all(isinstance(i["nucleo"], int) and i["qtd_aviarios"] >= 1 for i in items)
     assert any(i["capacidade_cabecas"] > 0 for i in items)
+
+
+def test_parse_real_dados_cadastrais_if_present() -> None:
+    xlsx_path = Path("data/raw/dados_cadastrais/export DADOS CADASTRAIS.xlsx")
+    if not xlsx_path.is_file():
+        return
+    bundle = parse_mtech_bundle_xlsx(xlsx_path.read_bytes())
+    assert 350 <= len(bundle["granjas"]) <= 423
+    assert len(bundle["aviarios"]) >= 1000
+    assert any(g["extensionista"] for g in bundle["granjas"])
+    assert any(a["capacidade_racao_kg"] > 0 for a in bundle["aviarios"])

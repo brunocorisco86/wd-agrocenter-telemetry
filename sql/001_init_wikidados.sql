@@ -225,3 +225,33 @@ ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS codigo_bp_associado T
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS codigo_bp_propriedade TEXT NOT NULL DEFAULT '';
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS tipo_aviario TEXT NOT NULL DEFAULT '';
 ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS extensionista TEXT NOT NULL DEFAULT '';
+ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS supervisor TEXT NOT NULL DEFAULT '';
+ALTER TABLE wikidados.mdm_granjas ADD COLUMN IF NOT EXISTS capacidade_racao_kg DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS wikidados.mdm_aviarios (
+    aviario_codigo TEXT PRIMARY KEY,
+    nucleo INTEGER NOT NULL,
+    responsavel TEXT NOT NULL DEFAULT '',
+    extensionista TEXT NOT NULL DEFAULT '',
+    supervisor TEXT NOT NULL DEFAULT '',
+    capacidade_racao_kg DOUBLE PRECISION NOT NULL DEFAULT 0,
+    capacidade_alojamento INTEGER NOT NULL DEFAULT 0,
+    distancia_fabrica_1 DOUBLE PRECISION,
+    distancia_fabrica_2 DOUBLE PRECISION,
+    distancia_abatedouro DOUBLE PRECISION,
+    tempo_abatedouro_min DOUBLE PRECISION,
+    lat_desinfeccao DOUBLE PRECISION,
+    lng_desinfeccao DOUBLE PRECISION,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mdm_aviarios_nucleo
+    ON wikidados.mdm_aviarios (nucleo);
+
+ALTER TABLE wikidados.entregas_voucher ADD COLUMN IF NOT EXISTS aviarios JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE wikidados.entregas_voucher ADD COLUMN IF NOT EXISTS nucleos JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE wikidados.entregas_voucher ADD COLUMN IF NOT EXISTS destinatarios JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+INSERT INTO wikidados.app_config (key, value)
+VALUES ('default_queue_unit', 'EXPEDICAO FABRICA 2')
+ON CONFLICT (key) DO NOTHING;

@@ -24,7 +24,7 @@ from .config import Settings, load_settings
 from .exporters import build_kmz, build_xlsx
 from .icons import FAVICON_SVG, build_cvale_icon_png
 from .logging_config import configure_logging
-from .mdm import parse_mtech_csv, parse_mtech_xlsx
+from .mdm import parse_mtech_bundle_csv, parse_mtech_bundle_xlsx
 from .web_pages import render_manifest, render_portal_html, render_pwa_html, render_sw_js
 
 logger = logging.getLogger("wikidados.api")
@@ -40,7 +40,9 @@ class VoucherRepoProtocol(Protocol):
     def create_entrega_voucher(self, **kwargs: Any) -> dict[str, Any]: ...
     def record_webhook_position(self, **kwargs: Any) -> bool: ...
     def get_voucher_by_token(self, voucher_token: str) -> dict[str, Any] | None: ...
-    def link_voucher_to_producer(self, *, voucher_token: str, produtor_ref: str | None = None, nucleo: int | None = None) -> dict[str, Any] | None: ...
+    def link_voucher_to_producer(
+        self, *, voucher_token: str, produtor_ref: str | None = None, nucleo: int | None = None, aviarios: list[str] | None = None
+    ) -> dict[str, Any] | None: ...
     def list_vouchers(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def list_ativos(self) -> list[dict[str, Any]]: ...
     def list_cercas(self, categoria: str | None = None) -> list[dict[str, Any]]: ...
@@ -53,6 +55,7 @@ class VoucherRepoProtocol(Protocol):
     def bulk_update_ativos_by_garagem(self, garagem: str, perfil_frota: str, base_cerca_id: str) -> int: ...
     def bulk_update_ativos_rows(self, rows: list[tuple[str, str, str]]) -> int: ...
     def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int: ...
+    def upsert_mdm_aviarios(self, aviarios: list[dict[str, Any]]) -> int: ...
     def list_mdm_audit(self) -> list[dict[str, Any]]: ...
     def get_latest_fleet_positions(self) -> list[dict[str, Any]]: ...
     def list_trips(
@@ -86,6 +89,7 @@ class VoucherRepoProtocol(Protocol):
 
 class AdminSettingsRequest(BaseModel):
     min_trip_km: float = Field(ge=0.0, le=500.0)
+    default_queue_unit: str = "EXPEDICAO FABRICA 2"
 
 
 class UpdateAtivoProfileRequest(BaseModel):
@@ -136,12 +140,14 @@ class CreateVoucherRequest(BaseModel):
     data_execucao: date
     observacao: str = ""
     produtor_ref: str | None = None
+    aviarios: list[str] = Field(default_factory=list)
     ttl_hours: int = Field(default=24, ge=1, le=24)
 
 
 class LinkVoucherRequest(BaseModel):
     produtor_ref: str | None = None
     nucleo: int | None = None
+    aviarios: list[str] = Field(default_factory=list)
 
 
 class WikiDadosWebhookPayload(BaseModel):
@@ -367,19 +373,22 @@ def create_app(
         return updated
 
     @app.get("/api/v1/admin/settings")
-    def get_admin_settings(request: Request) -> dict[str, float]:
+    def get_admin_settings(request: Request) -> dict[str, Any]:
         _require_role(request, "admin")
         try:
             val = float(db_repo.get_setting("min_trip_km", "2.0"))
         except (TypeError, ValueError):
             val = 2.0
-        return {"min_trip_km": val}
+        queue_unit = db_repo.get_setting("default_queue_unit", "EXPEDICAO FABRICA 2")
+        return {"min_trip_km": val, "default_queue_unit": queue_unit}
 
     @app.patch("/api/v1/admin/settings")
-    def update_admin_settings(body: AdminSettingsRequest, request: Request) -> dict[str, float]:
+    def update_admin_settings(body: AdminSettingsRequest, request: Request) -> dict[str, Any]:
         _require_role(request, "admin")
         db_repo.set_setting("min_trip_km", str(body.min_trip_km))
-        return {"min_trip_km": body.min_trip_km}
+        queue_unit = (body.default_queue_unit or "").strip() or "EXPEDICAO FABRICA 2"
+        db_repo.set_setting("default_queue_unit", queue_unit)
+        return {"min_trip_km": body.min_trip_km, "default_queue_unit": queue_unit}
 
     # --- Operação Protegida (user / supervisor) ---
 
@@ -691,9 +700,13 @@ def create_app(
         )
 
     @app.get("/api/v1/factory-queue")
-    def get_factory_queue(request: Request) -> dict[str, list[dict[str, Any]]]:
+    def get_factory_queue(request: Request) -> dict[str, Any]:
         _require_role(request, "user")
-        return db_repo.list_factory_queue()
+        data = db_repo.list_factory_queue()
+        return {
+            **data,
+            "default_queue_unit": db_repo.get_setting("default_queue_unit", "EXPEDICAO FABRICA 2"),
+        }
 
     @app.get("/api/v1/audit/visits")
     def search_audit_visits(
@@ -889,13 +902,14 @@ def create_app(
     def import_mdm_granjas(body: MdmImportRequest, request: Request) -> dict[str, int]:
         _require_role(request, "supervisor")
         if body.xlsx_base64:
-            items = parse_mtech_xlsx(base64.b64decode(body.xlsx_base64))
+            bundle = parse_mtech_bundle_xlsx(base64.b64decode(body.xlsx_base64))
         elif body.csv_text:
-            items = parse_mtech_csv(body.csv_text)
+            bundle = parse_mtech_bundle_csv(body.csv_text)
         else:
             raise HTTPException(status_code=400, detail="Envie csv_text ou xlsx_base64")
-        saved = db_repo.upsert_mdm_granjas(items)
-        return {"importados": saved}
+        saved = db_repo.upsert_mdm_granjas(bundle["granjas"])
+        saved_av = db_repo.upsert_mdm_aviarios(bundle["aviarios"])
+        return {"importados": saved, "aviarios_importados": saved_av}
 
     @app.get("/api/v1/vouchers")
     def list_vouchers(request: Request) -> list[dict[str, Any]]:
@@ -983,6 +997,7 @@ def create_app(
             cerca_origem_id=str(origem["id"]),
             cerca_destino_id=str(destino["id"]),
             produtor_ref=body.produtor_ref,
+            aviarios=body.aviarios,
             expires_at=expires_at,
         )
 
@@ -1004,6 +1019,7 @@ def create_app(
             voucher_token=voucher_token,
             produtor_ref=body.produtor_ref,
             nucleo=body.nucleo,
+            aviarios=body.aviarios,
         )
         if not updated:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Voucher não encontrado")
@@ -1051,10 +1067,16 @@ def create_app(
             "voucher_uid": str(voucher.get("id") or voucher.get("voucher_uid") or ""),
             "voucher_token": voucher["voucher_token"],
             "status": voucher["status"],
+            "placa": voucher.get("ativo_placa") or "",
             "data_execucao": str(voucher["data_execucao"]),
             "origem": voucher.get("origem_nome"),
             "destino": voucher.get("destino_nome"),
             "nucleo": voucher.get("nucleo"),
+            "nucleos": voucher.get("nucleos") or [],
+            "aviarios": voucher.get("aviarios") or [],
+            "destinatarios": voucher.get("destinatarios") or [],
+            "responsavel": voucher.get("mtech_nome") or voucher.get("produtor_ref") or "",
+            "extensionista": voucher.get("extensionista") or "",
             "produtor_ref": voucher.get("produtor_ref"),
             "ultima_posicao": ultima_posicao,
             "route_points": [

@@ -117,13 +117,23 @@ class FakeVoucherRepo:
         self.vouchers[token] = record
         return record
 
-    def link_voucher_to_producer(self, *, voucher_token: str, produtor_ref: str | None = None, nucleo: int | None = None) -> dict[str, Any] | None:
+    def link_voucher_to_producer(
+        self, *, voucher_token: str, produtor_ref: str | None = None, nucleo: int | None = None, aviarios: list[str] | None = None
+    ) -> dict[str, Any] | None:
         v = self.vouchers.get(voucher_token)
         if not v:
             return None
         v["produtor_ref"] = produtor_ref
         v["nucleo"] = nucleo
-        return {"voucher_uid": v["voucher_uid"], "voucher_token": voucher_token, "produtor_ref": produtor_ref, "nucleo": nucleo, "status": v["status"]}
+        v["aviarios"] = aviarios or []
+        return {
+            "voucher_uid": v["voucher_uid"],
+            "voucher_token": voucher_token,
+            "produtor_ref": produtor_ref,
+            "nucleo": nucleo,
+            "aviarios": v["aviarios"],
+            "status": v["status"],
+        }
 
     def record_webhook_position(self, **kwargs: Any) -> bool:
         token = kwargs["voucher_token"]
@@ -196,6 +206,9 @@ class FakeVoucherRepo:
                 self.ativos[wid]["perfil_frota"] = perfil
                 self.ativos[wid]["base_cerca_id"] = base
         return len(rows)
+
+    def upsert_mdm_aviarios(self, aviarios: list[dict[str, Any]]) -> int:
+        return len(aviarios)
 
     def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int:
         for g in granjas:
@@ -370,8 +383,11 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.get("/api/v1/feed-deliveries/22222222").json()["associado_nome"] == "JOAO ASSOCIADO"
     assert client.get("/api/v1/feed-deliveries/22222222/export.kmz").status_code == 200
     assert client.get("/api/v1/feed-deliveries/22222222/export.xlsx").status_code == 200
-    assert client.patch("/api/v1/admin/settings", json={"min_trip_km": 3.5}).json()["min_trip_km"] == 3.5
+    r_set = client.patch("/api/v1/admin/settings", json={"min_trip_km": 3.5, "default_queue_unit": "EXPEDICAO FABRICA 3"}).json()
+    assert r_set["min_trip_km"] == 3.5
+    assert r_set["default_queue_unit"] == "EXPEDICAO FABRICA 3"
     assert client.get("/api/v1/admin/settings").json()["min_trip_km"] == 3.5
+    assert client.get("/api/v1/factory-queue").json()["default_queue_unit"] == "EXPEDICAO FABRICA 3"
     assert client.patch("/api/v1/ativos/ativo-1", json={"perfil_frota": "racao_peixe", "base_cerca_id": "Fábrica 3"}).json()["perfil_frota"] == "racao_peixe"
 
     # 7. Bulk Garagem, Export/Import CSV e Auditoria MDM (1:1 nucleo <-> N+nucleo)

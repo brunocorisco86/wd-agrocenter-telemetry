@@ -168,16 +168,21 @@ class PostgresVoucherRepository:
         cerca_destino_id: str,
         produtor_ref: str | None,
         expires_at: datetime,
+        aviarios: list[str] | None = None,
+        nucleo: int | None = None,
     ) -> dict[str, Any]:
         entrega_id = str(uuid.uuid4())
         with self._connect() as conn:
             with conn.cursor() as cur:
+                resolved = self._resolve_destinatarios_cur(cur, aviarios or [], nucleo)
+                nucleo_main = nucleo if nucleo is not None else (resolved["nucleos"][0] if resolved["nucleos"] else None)
                 cur.execute(
                     """
                     INSERT INTO wikidados.entregas_voucher (
                         id, voucher_token, wikidados_entrega_id, descricao, data_execucao,
-                        ativo_id, cerca_origem_id, cerca_destino_id, status, produtor_ref, expires_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'aguardando', %s, %s)
+                        ativo_id, cerca_origem_id, cerca_destino_id, status, produtor_ref,
+                        nucleo, aviarios, nucleos, destinatarios, expires_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'aguardando', %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s)
                     RETURNING *
                     """,
                     (
@@ -190,6 +195,10 @@ class PostgresVoucherRepository:
                         cerca_origem_id,
                         cerca_destino_id,
                         produtor_ref,
+                        nucleo_main,
+                        json.dumps(resolved["aviarios"]),
+                        json.dumps(resolved["nucleos"]),
+                        json.dumps(resolved["destinatarios"]),
                         expires_at,
                     ),
                 )
@@ -261,6 +270,8 @@ class PostgresVoucherRepository:
                 COALESCE(cd.nome, CASE WHEN e.nucleo IS NOT NULL THEN 'N' || e.nucleo::text ELSE 'A definir' END) AS destino_nome,
                 cd.lat_centro AS destino_lat,
                 cd.lng_centro AS destino_lng,
+                COALESCE(m.nome, '') AS mtech_nome,
+                COALESCE(m.extensionista, '') AS extensionista,
                 p.lat AS ultima_lat,
                 p.lng AS ultima_lng,
                 p.velocidade AS ultima_velocidade,
@@ -270,6 +281,7 @@ class PostgresVoucherRepository:
             JOIN wikidados.ativos a ON a.id = e.ativo_id
             JOIN wikidados.cercas co ON co.id = e.cerca_origem_id
             LEFT JOIN wikidados.cercas cd ON cd.id = e.cerca_destino_id
+            LEFT JOIN wikidados.mdm_granjas m ON m.nucleo = e.nucleo
             LEFT JOIN LATERAL (
                 SELECT lat, lng, velocidade, motorista, received_at
                 FROM wikidados.posicoes_webhook
@@ -327,14 +339,18 @@ class PostgresVoucherRepository:
         sql = """
             SELECT
                 e.id AS voucher_uid, e.voucher_token, e.descricao, e.data_execucao, e.status,
-                e.produtor_ref, e.nucleo, e.auto_criado, e.created_at, e.expires_at, e.delivered_at,
+                e.produtor_ref, e.nucleo, e.aviarios, e.nucleos, e.destinatarios,
+                e.auto_criado, e.created_at, e.expires_at, e.delivered_at,
                 a.placa AS ativo_placa,
                 co.nome AS origem_nome,
-                COALESCE(cd.nome, CASE WHEN e.nucleo IS NOT NULL THEN 'N' || e.nucleo::text ELSE 'A definir' END) AS destino_nome
+                COALESCE(cd.nome, CASE WHEN e.nucleo IS NOT NULL THEN 'N' || e.nucleo::text ELSE 'A definir' END) AS destino_nome,
+                COALESCE(m.nome, '') AS responsavel,
+                COALESCE(m.extensionista, '') AS extensionista
             FROM wikidados.entregas_voucher e
             JOIN wikidados.ativos a ON a.id = e.ativo_id
             JOIN wikidados.cercas co ON co.id = e.cerca_origem_id
             LEFT JOIN wikidados.cercas cd ON cd.id = e.cerca_destino_id
+            LEFT JOIN wikidados.mdm_granjas m ON m.nucleo = e.nucleo
             ORDER BY e.created_at DESC
             LIMIT %s
         """
@@ -408,38 +424,97 @@ class PostgresVoucherRepository:
             conn.commit()
         return cnt
 
+    def _resolve_destinatarios_cur(self, cur: Any, aviarios: list[str], nucleo: int | None) -> dict[str, Any]:
+        clean_av = [str(a).strip() for a in (aviarios or []) if str(a).strip()]
+        av_by_nuc: dict[int, list[str]] = {}
+        nuc_order: list[int] = []
+        if clean_av:
+            cur.execute(
+                "SELECT aviario_codigo, nucleo, responsavel, extensionista FROM wikidados.mdm_aviarios WHERE aviario_codigo = ANY(%s)",
+                (clean_av,),
+            )
+            av_rows = cur.fetchall()
+            av_map = {r["aviario_codigo"]: r for r in av_rows}
+            for code in clean_av:
+                row = av_map.get(code)
+                if row and row.get("nucleo") is not None:
+                    n = int(row["nucleo"])
+                    av_by_nuc.setdefault(n, []).append(code)
+                    if n not in nuc_order:
+                        nuc_order.append(n)
+        if nucleo is not None and nucleo not in nuc_order:
+            nuc_order.insert(0, int(nucleo))
+            av_by_nuc.setdefault(int(nucleo), [])
+        destinatarios: list[dict[str, Any]] = []
+        if nuc_order:
+            cur.execute(
+                "SELECT nucleo, nome, municipio, extensionista FROM wikidados.mdm_granjas WHERE nucleo = ANY(%s)",
+                (nuc_order,),
+            )
+            gr_map = {int(r["nucleo"]): r for r in cur.fetchall()}
+            for n in nuc_order:
+                g = gr_map.get(n) or {}
+                destinatarios.append(
+                    {
+                        "nucleo": n,
+                        "aviarios": av_by_nuc.get(n, []),
+                        "responsavel": g.get("nome") or "",
+                        "extensionista": g.get("extensionista") or "",
+                        "municipio": g.get("municipio") or "",
+                    }
+                )
+        return {"aviarios": clean_av, "nucleos": nuc_order, "destinatarios": destinatarios}
+
     def link_voucher_to_producer(
         self,
         *,
         voucher_token: str,
         produtor_ref: str | None = None,
         nucleo: int | None = None,
+        aviarios: list[str] | None = None,
     ) -> dict[str, Any] | None:
         with self._connect() as conn:
             with conn.cursor() as cur:
+                resolved = self._resolve_destinatarios_cur(cur, aviarios or [], nucleo)
+                nucleo_main = nucleo if nucleo is not None else (resolved["nucleos"][0] if resolved["nucleos"] else None)
                 cerca_destino_id = None
-                if nucleo is not None:
+                if nucleo_main is not None:
                     cur.execute(
                         """
                         SELECT id FROM wikidados.cercas
                         WHERE UPPER(TRIM(nome)) = %s AND UPPER(categoria) LIKE '%%AVICULTURA%%'
                         LIMIT 1
                         """,
-                        (f"N{nucleo}",),
+                        (f"N{nucleo_main}",),
                     )
                     c_row = cur.fetchone()
                     if c_row:
                         cerca_destino_id = c_row["id"]
+                auto_ref = produtor_ref or (", ".join(d["responsavel"] for d in resolved["destinatarios"] if d["responsavel"]) or None)
                 cur.execute(
                     """
                     UPDATE wikidados.entregas_voucher
                     SET produtor_ref = COALESCE(%s, produtor_ref),
                         nucleo = COALESCE(%s, nucleo),
-                        cerca_destino_id = COALESCE(%s, cerca_destino_id)
+                        cerca_destino_id = COALESCE(%s, cerca_destino_id),
+                        aviarios = CASE WHEN %s THEN %s::jsonb ELSE aviarios END,
+                        nucleos = CASE WHEN %s THEN %s::jsonb ELSE nucleos END,
+                        destinatarios = CASE WHEN %s THEN %s::jsonb ELSE destinatarios END
                     WHERE voucher_token = %s
-                    RETURNING id AS voucher_uid, voucher_token, produtor_ref, nucleo, status
+                    RETURNING id AS voucher_uid, voucher_token, produtor_ref, nucleo, aviarios, nucleos, destinatarios, status
                     """,
-                    (produtor_ref, nucleo, cerca_destino_id, voucher_token),
+                    (
+                        auto_ref,
+                        nucleo_main,
+                        cerca_destino_id,
+                        bool(resolved["aviarios"]),
+                        json.dumps(resolved["aviarios"]),
+                        bool(resolved["nucleos"]),
+                        json.dumps(resolved["nucleos"]),
+                        bool(resolved["destinatarios"]),
+                        json.dumps(resolved["destinatarios"]),
+                        voucher_token,
+                    ),
                 )
                 row = cur.fetchone()
             conn.commit()
@@ -564,20 +639,22 @@ class PostgresVoucherRepository:
         sql = """
             INSERT INTO wikidados.mdm_granjas (
                 nucleo, nome, municipio, qtd_aviarios, area_total,
-                capacidade_cabecas, codigo_bp_associado, codigo_bp_propriedade,
-                tipo_aviario, extensionista, lat, lng, updated_at
+                capacidade_cabecas, capacidade_racao_kg, codigo_bp_associado, codigo_bp_propriedade,
+                tipo_aviario, extensionista, supervisor, lat, lng, updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT (nucleo) DO UPDATE SET
-                nome = EXCLUDED.nome,
-                municipio = EXCLUDED.municipio,
-                qtd_aviarios = EXCLUDED.qtd_aviarios,
-                area_total = EXCLUDED.area_total,
-                capacidade_cabecas = EXCLUDED.capacidade_cabecas,
-                codigo_bp_associado = EXCLUDED.codigo_bp_associado,
-                codigo_bp_propriedade = EXCLUDED.codigo_bp_propriedade,
-                tipo_aviario = EXCLUDED.tipo_aviario,
-                extensionista = EXCLUDED.extensionista,
+                nome = COALESCE(NULLIF(EXCLUDED.nome, ''), wikidados.mdm_granjas.nome),
+                municipio = COALESCE(NULLIF(EXCLUDED.municipio, ''), wikidados.mdm_granjas.municipio),
+                qtd_aviarios = GREATEST(EXCLUDED.qtd_aviarios, wikidados.mdm_granjas.qtd_aviarios),
+                area_total = CASE WHEN EXCLUDED.area_total > 0 THEN EXCLUDED.area_total ELSE wikidados.mdm_granjas.area_total END,
+                capacidade_cabecas = CASE WHEN EXCLUDED.capacidade_cabecas > 0 THEN EXCLUDED.capacidade_cabecas ELSE wikidados.mdm_granjas.capacidade_cabecas END,
+                capacidade_racao_kg = CASE WHEN EXCLUDED.capacidade_racao_kg > 0 THEN EXCLUDED.capacidade_racao_kg ELSE wikidados.mdm_granjas.capacidade_racao_kg END,
+                codigo_bp_associado = COALESCE(NULLIF(EXCLUDED.codigo_bp_associado, ''), wikidados.mdm_granjas.codigo_bp_associado),
+                codigo_bp_propriedade = COALESCE(NULLIF(EXCLUDED.codigo_bp_propriedade, ''), wikidados.mdm_granjas.codigo_bp_propriedade),
+                tipo_aviario = COALESCE(NULLIF(EXCLUDED.tipo_aviario, ''), wikidados.mdm_granjas.tipo_aviario),
+                extensionista = COALESCE(NULLIF(EXCLUDED.extensionista, ''), wikidados.mdm_granjas.extensionista),
+                supervisor = COALESCE(NULLIF(EXCLUDED.supervisor, ''), wikidados.mdm_granjas.supervisor),
                 lat = COALESCE(EXCLUDED.lat, wikidados.mdm_granjas.lat),
                 lng = COALESCE(EXCLUDED.lng, wikidados.mdm_granjas.lng),
                 updated_at = NOW()
@@ -590,10 +667,12 @@ class PostgresVoucherRepository:
                 int(g.get("qtd_aviarios") or 1),
                 float(g.get("area_total") or 0.0),
                 int(g.get("capacidade_cabecas") or 0),
+                float(g.get("capacidade_racao_kg") or 0.0),
                 str(g.get("codigo_bp_associado") or ""),
                 str(g.get("codigo_bp_propriedade") or ""),
                 str(g.get("tipo_aviario") or ""),
                 str(g.get("extensionista") or ""),
+                str(g.get("supervisor") or ""),
                 g.get("lat"),
                 g.get("lng"),
             )
@@ -607,6 +686,56 @@ class PostgresVoucherRepository:
             conn.commit()
         return len(params)
 
+    def upsert_mdm_aviarios(self, aviarios: list[dict[str, Any]]) -> int:
+        if not aviarios:
+            return 0
+        sql = """
+            INSERT INTO wikidados.mdm_aviarios (
+                aviario_codigo, nucleo, responsavel, extensionista, supervisor,
+                capacidade_racao_kg, capacidade_alojamento,
+                distancia_fabrica_1, distancia_fabrica_2, distancia_abatedouro, tempo_abatedouro_min,
+                lat_desinfeccao, lng_desinfeccao, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (aviario_codigo) DO UPDATE SET
+                nucleo = EXCLUDED.nucleo,
+                responsavel = COALESCE(NULLIF(EXCLUDED.responsavel, ''), wikidados.mdm_aviarios.responsavel),
+                extensionista = COALESCE(NULLIF(EXCLUDED.extensionista, ''), wikidados.mdm_aviarios.extensionista),
+                supervisor = COALESCE(NULLIF(EXCLUDED.supervisor, ''), wikidados.mdm_aviarios.supervisor),
+                capacidade_racao_kg = CASE WHEN EXCLUDED.capacidade_racao_kg > 0 THEN EXCLUDED.capacidade_racao_kg ELSE wikidados.mdm_aviarios.capacidade_racao_kg END,
+                capacidade_alojamento = CASE WHEN EXCLUDED.capacidade_alojamento > 0 THEN EXCLUDED.capacidade_alojamento ELSE wikidados.mdm_aviarios.capacidade_alojamento END,
+                distancia_fabrica_1 = COALESCE(EXCLUDED.distancia_fabrica_1, wikidados.mdm_aviarios.distancia_fabrica_1),
+                distancia_fabrica_2 = COALESCE(EXCLUDED.distancia_fabrica_2, wikidados.mdm_aviarios.distancia_fabrica_2),
+                distancia_abatedouro = COALESCE(EXCLUDED.distancia_abatedouro, wikidados.mdm_aviarios.distancia_abatedouro),
+                tempo_abatedouro_min = COALESCE(EXCLUDED.tempo_abatedouro_min, wikidados.mdm_aviarios.tempo_abatedouro_min),
+                lat_desinfeccao = COALESCE(EXCLUDED.lat_desinfeccao, wikidados.mdm_aviarios.lat_desinfeccao),
+                lng_desinfeccao = COALESCE(EXCLUDED.lng_desinfeccao, wikidados.mdm_aviarios.lng_desinfeccao),
+                updated_at = NOW()
+        """
+        params = [
+            (
+                str(a["aviario_codigo"]),
+                int(a["nucleo"]),
+                str(a.get("responsavel") or ""),
+                str(a.get("extensionista") or ""),
+                str(a.get("supervisor") or ""),
+                float(a.get("capacidade_racao_kg") or 0.0),
+                int(a.get("capacidade_alojamento") or 0),
+                a.get("distancia_fabrica_1"),
+                a.get("distancia_fabrica_2"),
+                a.get("distancia_abatedouro"),
+                a.get("tempo_abatedouro_min"),
+                a.get("lat_desinfeccao"),
+                a.get("lng_desinfeccao"),
+            )
+            for a in aviarios
+        ]
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(sql, params)
+            conn.commit()
+        return len(params)
+
     def list_mdm_audit(self) -> list[dict[str, Any]]:
         """Cruza 1:1 nucleo MTech (int) com cerca WikiDados 'N<nucleo>' em AVICULTURA."""
         sql = """
@@ -616,6 +745,9 @@ class PostgresVoucherRepository:
                 m.municipio,
                 m.qtd_aviarios,
                 m.area_total,
+                m.extensionista,
+                m.supervisor,
+                m.capacidade_racao_kg,
                 m.lat AS mtech_lat,
                 m.lng AS mtech_lng,
                 c.wikidados_id AS cerca_id,
@@ -687,9 +819,14 @@ class PostgresVoucherRepository:
                 s.ativo_wikidados_id, s.placa, s.lat, s.lng, s.velocidade,
                 s.cerca_atual_nome, s.cerca_atual_role, s.data_hora_gps, s.captured_at,
                 COALESCE(a.perfil_frota, 'outros') AS perfil_frota,
-                COALESCE(a.base_cerca_id, '') AS base_cerca_id
+                COALESCE(a.base_cerca_id, '') AS base_cerca_id,
+                COALESCE(m.nome, '') AS associado_nome,
+                COALESCE(m.extensionista, '') AS extensionista
             FROM wikidados.posicoes_snapshot s
             LEFT JOIN wikidados.ativos a ON a.wikidados_id = s.ativo_wikidados_id
+            LEFT JOIN wikidados.mdm_granjas m
+                ON s.cerca_atual_role = 'granja'
+               AND m.nucleo = NULLIF(regexp_replace(s.cerca_atual_nome, '\\D', '', 'g'), '')::int
             ORDER BY s.ativo_wikidados_id, s.captured_at DESC
         """
         with self._connect() as conn:
@@ -766,14 +903,22 @@ class PostgresVoucherRepository:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, cerca_role,
-                           entered_at, ROUND((EXTRACT(EPOCH FROM (NOW() - entered_at)) / 60.0)::numeric, 1) AS tempo_atual_min
-                    FROM wikidados.eventos_cerca
-                    WHERE exited_at IS NULL
-                      AND (cerca_role IN ('fabrica', 'zona_interna', 'balanca')
-                           OR UPPER(cerca_categoria) LIKE '%%FABRICA%%'
-                           OR UPPER(cerca_categoria) LIKE '%%ABATEDOURO%%')
-                    ORDER BY entered_at ASC
+                    SELECT e.ativo_wikidados_id, e.placa, e.cerca_nome, e.cerca_categoria, e.cerca_role,
+                           e.entered_at, ROUND((EXTRACT(EPOCH FROM (NOW() - e.entered_at)) / 60.0)::numeric, 1) AS tempo_atual_min,
+                           s.lat, s.lng, s.velocidade
+                    FROM wikidados.eventos_cerca e
+                    LEFT JOIN LATERAL (
+                        SELECT lat, lng, velocidade
+                        FROM wikidados.posicoes_snapshot
+                        WHERE ativo_wikidados_id = e.ativo_wikidados_id
+                        ORDER BY captured_at DESC
+                        LIMIT 1
+                    ) s ON TRUE
+                    WHERE e.exited_at IS NULL
+                      AND (e.cerca_role IN ('fabrica', 'zona_interna', 'balanca')
+                           OR UPPER(e.cerca_categoria) LIKE '%%FABRICA%%'
+                           OR UPPER(e.cerca_categoria) LIKE '%%ABATEDOURO%%')
+                    ORDER BY e.entered_at ASC
                     LIMIT %s
                     """,
                     (limit,),
@@ -1155,12 +1300,15 @@ class PostgresVoucherRepository:
                     SELECT
                         c.wikidados_id, c.nome, c.categoria, c.geo_tipo, c.geo_json,
                         c.lat_centro, c.lng_centro, c.raio_metros,
-                        COALESCE(m.nome, '') AS associado_nome
+                        COALESCE(m.nome, '') AS associado_nome,
+                        COALESCE(m.extensionista, '') AS extensionista,
+                        COALESCE(m.supervisor, '') AS supervisor
                     FROM wikidados.cercas c
                     LEFT JOIN wikidados.mdm_granjas m
                         ON UPPER(c.categoria) LIKE '%%AVICULTURA%%'
                        AND UPPER(TRIM(c.nome)) = 'N' || m.nucleo::text
                     WHERE UPPER(c.categoria) LIKE '%%FABRICA%%'
+                       OR UPPER(c.categoria) LIKE '%%ABATEDOURO%%'
                        OR (UPPER(c.categoria) LIKE '%%AVICULTURA%%' AND m.nucleo IS NOT NULL)
                     ORDER BY c.categoria, c.nome
                     """

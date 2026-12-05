@@ -71,8 +71,11 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
       Este voucher de rastreio expirou ou já foi encerrado.
     </div>
     <div id="info-card" class="card">
+      <div class="row"><span class="muted">Veículo</span><strong id="placa">-</strong></div>
       <div class="row"><span class="muted">Origem</span><strong id="origem">-</strong></div>
-      <div class="row"><span class="muted">Destino / Núcleo</span><strong id="destino">-</strong></div>
+      <div class="row"><span class="muted">Destinatário(s)</span><strong id="destinatarios">-</strong></div>
+      <div class="row"><span class="muted">Núcleo(s) / Aviário(s)</span><strong id="aviarios-info">-</strong></div>
+      <div class="row"><span class="muted">Extensionista</span><strong id="extensionista">-</strong></div>
       <div class="row"><span class="muted">Validade do Link</span><strong id="validade">-</strong></div>
       <div class="row"><span class="muted">Velocidade</span><strong id="velocidade">-</strong></div>
       <div class="row"><span class="muted">Última atualização</span><strong id="atualizado">-</strong></div>
@@ -105,8 +108,16 @@ def render_pwa_html(base_path: str, voucher_token: str) -> str:
         if (!resp.ok) return;
         const d = await resp.json();
         document.getElementById('status-badge').textContent = d.status || '-';
+        document.getElementById('placa').textContent = d.placa || '-';
         document.getElementById('origem').textContent = d.origem || '-';
-        document.getElementById('destino').textContent = d.destino || '-';
+        const dests = Array.isArray(d.destinatarios) ? d.destinatarios : [];
+        const respTxt = dests.map(x => x.responsavel).filter(Boolean).join(', ') || d.responsavel || d.destino || '-';
+        const extTxt = [...new Set(dests.map(x => x.extensionista).filter(Boolean))].join(', ') || d.extensionista || '-';
+        const nucsTxt = (Array.isArray(d.nucleos) && d.nucleos.length ? d.nucleos.map(n => 'N' + n).join(', ') : (d.nucleo ? 'N' + d.nucleo : d.destino || '-'));
+        const avsTxt = (Array.isArray(d.aviarios) && d.aviarios.length) ? ' • Aviários: ' + d.aviarios.join(', ') : '';
+        document.getElementById('destinatarios').textContent = respTxt;
+        document.getElementById('aviarios-info').textContent = nucsTxt + avsTxt;
+        document.getElementById('extensionista').textContent = extTxt;
         document.getElementById('validade').textContent = d.expires_at ? new Date(d.expires_at).toLocaleString('pt-BR') : '-';
         if (Array.isArray(d.route_points) && d.route_points.length > 1) {{
           const pts = d.route_points.map(p => [p.lat, p.lng]);
@@ -299,9 +310,13 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
       <div id="dash-seg-queue">
         <div class="chips" id="queue-filters" style="margin-bottom:8px;"></div>
         <div class="grid grid-2">
-          <div class="card"><h2>Em Fila Agora (Agrupado por Fábrica)</h2><div id="list-queue-open"></div></div>
-          <div class="card"><h2>Histórico de Saídas (Threshold Anti-Jitter)</h2><div id="list-queue-closed"></div></div>
+          <div class="card">
+            <h2 id="queue-map-title">Mapa do Pátio</h2>
+            <div id="queue-map" style="width:100%; height:320px; border-radius:12px; border:1px solid #E2E8F0;"></div>
+          </div>
+          <div class="card"><h2>Em Fila Agora (Ordem de Chegada)</h2><div id="list-queue-open"></div></div>
         </div>
+        <div class="card" style="margin-top:14px;"><h2>Histórico de Saídas (Unidade Selecionada)</h2><div id="list-queue-closed"></div></div>
       </div>
       <div id="dash-seg-deliveries" class="card" style="display:none;">
         <h2>
@@ -493,6 +508,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
             <label for="ativo">Caminhão</label><select id="ativo" required></select>
             <label for="origem">Origem (Fábrica)</label><select id="origem" required></select>
             <label for="destino">Destino (Granja)</label><select id="destino" required></select>
+            <label for="voucher-aviarios">Aviário(s) (opcional, ex: 1001, 1002)</label><input id="voucher-aviarios" placeholder="1001, 1002">
             <label for="data-exec">Data de Execução</label><input id="data-exec" type="date" required>
             <button class="btn btn-gold" type="submit">Gerar Voucher</button>
             <div id="voucher-msg" class="msg"></div>
@@ -518,13 +534,17 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           </form>
           <div id="list-users"></div>
           <hr style="border:0; border-top:1px solid #E2E8F0; margin:12px 0;">
-          <h2>Regras de Viagem</h2>
-          <form onsubmit="saveAdminSettings(event)" class="form-row" style="grid-template-columns: 1fr auto; align-items:end;">
+          <h2>Regras de Viagem &amp; Fila</h2>
+          <form onsubmit="saveAdminSettings(event)" class="form-row" style="grid-template-columns: 1fr 1fr auto; align-items:end;">
             <div>
-              <label for="cfg-min-km">Distância mínima p/ registrar viagem (km)</label>
+              <label for="cfg-min-km">Distância mínima p/ viagem (km)</label>
               <input id="cfg-min-km" type="number" step="0.1" min="0" value="2.0" required>
             </div>
-            <button class="btn btn-gold" type="submit">Salvar Regra</button>
+            <div>
+              <label for="cfg-queue-unit">Unidade padrão Fila da Fábrica</label>
+              <input id="cfg-queue-unit" placeholder="EXPEDICAO FABRICA 2" value="EXPEDICAO FABRICA 2" required>
+            </div>
+            <button class="btn btn-gold" type="submit">Salvar Regras</button>
           </form>
           <div id="cfg-msg" class="msg"></div>
         </div>
@@ -581,7 +601,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 const BASE = "__BASE_PATH__";
 const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", peixe_vivo: "#0E7490", suinos: "#7C3AED", abatedouro: "#0F172A", outros: "#64748B" };
 let map, layerGroup, focusLayer, mdmMap, mdmLayer, routeMap, routeLayer, kpiMap, kpiHeatLayer, kpiPointsLayer;
-let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], queueData = { em_fila: [], historico_saidas: [] }, queueFilter = "Todas", lastRoutePts = [], lastRouteLabel = "rota", activeProfile = "Todos", activeKpiMetric = "speed", kpiMapMode = "heat", lastKpiData = {}, CURRENT_USER = null;
+let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], queueData = { em_fila: [], historico_saidas: [], default_queue_unit: "EXPEDICAO FABRICA 2" }, queueFilter = "", queueMap = null, queueLayer = null, lastRoutePts = [], lastRouteLabel = "rota", activeProfile = "Todos", activeKpiMetric = "speed", kpiMapMode = "heat", lastKpiData = {}, CURRENT_USER = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path, opts = {}) {
@@ -609,6 +629,7 @@ function switchDashSeg(seg, btnEl) {
     document.getElementById(`dash-seg-${s}`).style.display = s === seg ? "block" : "none";
   });
   if (seg === "audit") loadAuditVisits();
+  if (seg === "queue" && queueMap) setTimeout(() => { queueMap.invalidateSize(); renderQueueSections(); }, 120);
 }
 
 document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
@@ -644,8 +665,9 @@ function renderMarkers() {
   });
   filtered.forEach(v => {
     if (v.lat == null || v.lng == null) return;
+    const extraMdm = (v.associado_nome ? `<br>Responsável: ${esc(v.associado_nome)}` : "") + (v.extensionista ? `<br>Extensionista: ${esc(v.extensionista)}` : "");
     L.circleMarker([v.lat, v.lng], { radius: 8, color: "#FFF", weight: 2, fillColor: COLORS[v.perfil_frota] || COLORS.outros, fillOpacity: .95 })
-      .bindPopup(`<b>${esc(v.placa)}</b><br>${esc(v.perfil_frota)} • ${Math.round(v.velocidade || 0)} km/h<br>Cerca: ${esc(v.cerca_atual_nome || "Em rota")}<br>GPS: ${esc(v.data_hora_gps)}`)
+      .bindPopup(`<b>${esc(v.placa)}</b><br>${esc(v.perfil_frota)} • ${Math.round(v.velocidade || 0)} km/h<br>Cerca: ${esc(v.cerca_atual_nome || "Em rota")}${extraMdm}<br>GPS: ${esc(v.data_hora_gps)}`)
       .addTo(layerGroup);
   });
 }
@@ -663,14 +685,17 @@ function focusMapGeofence(selectId) {
   const g = mapGeofences.find(x => x.wikidados_id === id);
   if (!g || !focusLayer) return;
   focusLayer.clearLayers();
+  const popupHtml = `<b>${esc(g.nome)}</b>${g.associado_nome ? "<br>Responsável: " + esc(g.associado_nome) : ""}${g.extensionista ? "<br>Extensionista: " + esc(g.extensionista) : ""}`;
   if (g.geo_tipo === "circle" && g.lat_centro != null && g.raio_metros) {
-    const c = L.circle([g.lat_centro, g.lng_centro], { radius: g.raio_metros, color: "#0047AB", fillColor: "#00A8E8", fillOpacity: 0.25 }).addTo(focusLayer);
+    const c = L.circle([g.lat_centro, g.lng_centro], { radius: g.raio_metros, color: "#0047AB", fillColor: "#00A8E8", fillOpacity: 0.25 }).bindPopup(popupHtml).addTo(focusLayer);
     map.fitBounds(c.getBounds(), { padding: [30, 30] });
+    c.openPopup();
   } else if (g.geo_tipo === "polygon" && g.geo_json && Array.isArray(g.geo_json.coordinates)) {
     const pts = g.geo_json.coordinates.map(p => Array.isArray(p) ? [p[0], p[1]] : [p.lat, p.lng]).filter(p => p[0] != null);
     if (pts.length) {
-      const poly = L.polygon(pts, { color: "#0047AB", fillColor: "#D4A017", fillOpacity: 0.25 }).addTo(focusLayer);
+      const poly = L.polygon(pts, { color: "#0047AB", fillColor: "#D4A017", fillOpacity: 0.25 }).bindPopup(popupHtml).addTo(focusLayer);
       map.fitBounds(poly.getBounds(), { padding: [30, 30] });
+      poly.openPopup();
     }
   } else if (g.lat_centro != null) {
     map.setView([g.lat_centro, g.lng_centro], 15);
@@ -787,33 +812,88 @@ function downloadCurrentRoutePng() {
 }
 
 function setQueueFilter(unit) {
-  queueFilter = unit || "Todas";
+  queueFilter = unit || "";
   renderQueueSections();
+}
+
+function initQueueMap() {
+  if (queueMap || !document.getElementById("queue-map")) return;
+  queueMap = L.map("queue-map").setView([-24.28, -53.84], 15);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(queueMap);
+  queueLayer = L.layerGroup().addTo(queueMap);
 }
 
 function renderQueueSections() {
   const qOpen = queueData.em_fila || [];
   const qClosed = queueData.historico_saidas || [];
-  const units = ["Todas", ...new Set([...qOpen, ...qClosed].map(x => x.cerca_nome).filter(Boolean))];
+  const geoUnits = mapGeofences.filter(g => {
+    const cat = (g.categoria || "").toUpperCase();
+    return cat.includes("FABRICA") || cat.includes("ABATEDOURO");
+  }).map(g => g.nome);
+  const units = [...new Set([queueData.default_queue_unit, ...geoUnits, ...qOpen.map(x => x.cerca_nome), ...qClosed.map(x => x.cerca_nome)].filter(Boolean))];
+  if (!queueFilter || !units.includes(queueFilter)) {
+    queueFilter = (queueData.default_queue_unit && units.includes(queueData.default_queue_unit))
+      ? queueData.default_queue_unit
+      : (units[0] || "EXPEDICAO FABRICA 2");
+  }
   document.getElementById("queue-filters").innerHTML = units.map(u => `<button class="chip ${queueFilter === u ? "active" : ""}" data-unit="${esc(u)}" onclick="setQueueFilter(this.dataset.unit)">${esc(u)}</button>`).join("");
+  document.getElementById("queue-map-title").textContent = `Mapa do Pátio • ${queueFilter}`;
 
-  const groupRender = (items, isOpen) => {
-    const filtered = queueFilter === "Todas" ? items : items.filter(x => x.cerca_nome === queueFilter);
-    if (!filtered.length) return "<small>Sem registros</small>";
-    const groups = {};
-    filtered.forEach(item => { (groups[item.cerca_nome || "Unidade"] ||= []).push(item); });
-    return Object.entries(groups).map(([fab, rows]) => `
-      <div style="margin-bottom:10px;">
-        <div style="font-weight:700; color:#0047AB; margin-bottom:4px;">${esc(fab)} <span class="badge">${rows.length}</span></div>
-        ${rows.map(q => {
-          const mins = Number((isOpen ? q.tempo_atual_min : q.permanencia_min) || 0);
-          const dt = isOpen ? `Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}` : `Saída: ${new Date(q.exited_at).toLocaleTimeString("pt-BR")}`;
-          return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b><br><small style="color:#475569">${dt}</small></div><span class="badge ${isOpen && mins >= 60 ? "badge-warn" : ""}">${esc(mins)} min</span></div>`;
-        }).join("")}
-      </div>`).join("");
-  };
-  document.getElementById("list-queue-open").innerHTML = groupRender(qOpen, true);
-  document.getElementById("list-queue-closed").innerHTML = groupRender(qClosed, false);
+  const openFiltered = qOpen.filter(x => x.cerca_nome === queueFilter);
+  const closedFiltered = qClosed.filter(x => x.cerca_nome === queueFilter);
+
+  document.getElementById("list-queue-open").innerHTML = openFiltered.length
+    ? openFiltered.map((q, idx) => {
+        const mins = Number(q.tempo_atual_min || 0);
+        const dt = `Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}`;
+        return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><span class="badge" style="margin-right:6px;">#${idx + 1}</span><b>${esc(q.placa)}</b><br><small style="color:#475569">${dt}</small></div><span class="badge ${mins >= 60 ? "badge-warn" : ""}">${esc(mins)} min</span></div>`;
+      }).join("")
+    : "<small>Nenhum veículo na fila desta unidade</small>";
+
+  document.getElementById("list-queue-closed").innerHTML = closedFiltered.length
+    ? closedFiltered.map(q => {
+        const mins = Number(q.permanencia_min || 0);
+        const dt = `Saída: ${new Date(q.exited_at).toLocaleTimeString("pt-BR")}`;
+        return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>${esc(q.placa)}</b><br><small style="color:#475569">${dt}</small></div><span class="badge">${esc(mins)} min</span></div>`;
+      }).join("")
+    : "<small>Sem saídas recentes nesta unidade</small>";
+
+  initQueueMap();
+  if (!queueLayer) return;
+  queueLayer.clearLayers();
+  const geo = mapGeofences.find(g => g.nome === queueFilter);
+  let fitted = false;
+  if (geo) {
+    if (geo.geo_tipo === "circle" && geo.lat_centro != null && geo.raio_metros) {
+      const c = L.circle([geo.lat_centro, geo.lng_centro], { radius: geo.raio_metros, color: "#0047AB", fillColor: "#00A8E8", fillOpacity: 0.16, weight: 2 }).addTo(queueLayer);
+      queueMap.fitBounds(c.getBounds(), { padding: [24, 24] });
+      fitted = true;
+    } else if (geo.geo_tipo === "polygon" && geo.geo_json && Array.isArray(geo.geo_json.coordinates)) {
+      const pts = geo.geo_json.coordinates.map(p => Array.isArray(p) ? [p[0], p[1]] : [p.lat, p.lng]).filter(p => p[0] != null);
+      if (pts.length) {
+        const poly = L.polygon(pts, { color: "#0047AB", fillColor: "#00A8E8", fillOpacity: 0.16, weight: 2 }).addTo(queueLayer);
+        queueMap.fitBounds(poly.getBounds(), { padding: [24, 24] });
+        fitted = true;
+      }
+    }
+  }
+  const truckPts = [];
+  openFiltered.forEach((q, idx) => {
+    if (q.lat == null || q.lng == null) return;
+    truckPts.push([q.lat, q.lng]);
+    const icon = L.divIcon({
+      className: "",
+      html: `<div style="width:20px;height:20px;border-radius:50%;background:#0047AB;color:#fff;border:1.5px solid #fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35);">${idx + 1}</div>`,
+      iconSize: [20, 20],
+      iconAnchor: [10, 10],
+    });
+    L.marker([q.lat, q.lng], { icon })
+      .bindPopup(`<b>#${idx + 1} • ${esc(q.placa)}</b><br>Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}<br>Espera: ${esc(q.tempo_atual_min)} min`)
+      .addTo(queueLayer);
+  });
+  if (!fitted && truckPts.length) {
+    queueMap.fitBounds(L.latLngBounds(truckPts), { padding: [30, 30], maxZoom: 16 });
+  }
 }
 
 async function loadPois() {
@@ -1060,11 +1140,18 @@ async function loadKpis() {
 }
 
 async function linkVoucherPrompt(token) {
-  const nucStr = prompt("Número do Núcleo do produtor (ex: 101):");
-  if (nucStr === null) return;
-  const nucleo = parseInt(nucStr.replace(/\D/g, ""), 10);
-  const prod = prompt("Nome/Referência do produtor (opcional):") || null;
-  await api(`/api/v1/vouchers/${encodeURIComponent(token)}/vincular`, { method: "PATCH", body: JSON.stringify({ nucleo: isNaN(nucleo) ? null : nucleo, produtor_ref: prod }) });
+  const avStr = prompt("Código(s) do(s) Aviário(s) separados por vírgula (ex: 1001, 1002) ou deixe vazio para informar o Núcleo:");
+  if (avStr === null) return;
+  const aviarios = avStr.split(",").map(s => s.trim()).filter(Boolean);
+  let nucleo = null;
+  if (!aviarios.length) {
+    const nucStr = prompt("Número do Núcleo do produtor (ex: 101):");
+    if (nucStr === null) return;
+    const n = parseInt(nucStr.replace(/\D/g, ""), 10);
+    nucleo = isNaN(n) ? null : n;
+  }
+  const prod = prompt("Nome/Referência do destinatário (opcional, preenchido pelo MTech):") || null;
+  await api(`/api/v1/vouchers/${encodeURIComponent(token)}/vincular`, { method: "PATCH", body: JSON.stringify({ nucleo, aviarios, produtor_ref: prod }) });
   loadVouchers();
 }
 
@@ -1073,8 +1160,11 @@ async function loadVouchers() {
   const isSup = CURRENT_USER.role !== "user";
   document.getElementById("vouchers-body").innerHTML = rows.map(v => {
     const uidShort = String(v.voucher_uid || "").slice(0, 8);
+    const avs = Array.isArray(v.aviarios) && v.aviarios.length ? ` • Av: ${v.aviarios.join(", ")}` : "";
+    const dests = Array.isArray(v.destinatarios) && v.destinatarios.length ? v.destinatarios.map(d => d.responsavel || ("N" + d.nucleo)).join(", ") : (v.responsavel || v.produtor_ref || "");
+    const extraDest = (dests ? `<br><small style="color:#0047AB">${esc(dests)}${esc(avs)}</small>` : "") + (v.extensionista ? `<br><small style="color:#475569">Ext: ${esc(v.extensionista)}</small>` : "");
     const linkBtn = isSup ? `<button class="btn btn-cyan btn-sm" onclick="linkVoucherPrompt('${esc(v.voucher_token)}')">Vincular</button>` : "";
-    return `<tr><td><b>${esc(v.ativo_placa || "-")}</b><br><small style="color:#475569">${esc(uidShort)} ${v.auto_criado ? "• AUTO" : ""}</small></td><td>${esc(v.origem_nome)} &rarr; ${esc(v.destino_nome)}</td><td><span class="badge">${esc(v.status)}</span></td><td style="display:flex;gap:6px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="${BASE}/r/${esc(v.voucher_token)}" target="_blank">PWA</a>${linkBtn}</td></tr>`;
+    return `<tr><td><b>${esc(v.ativo_placa || "-")}</b><br><small style="color:#475569">${esc(uidShort)} ${v.auto_criado ? "• AUTO" : ""}</small></td><td>${esc(v.origem_nome)} &rarr; ${esc(v.destino_nome)}${extraDest}</td><td><span class="badge">${esc(v.status)}</span></td><td style="display:flex;gap:6px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="${BASE}/r/${esc(v.voucher_token)}" target="_blank">PWA</a>${linkBtn}</td></tr>`;
   }).join("");
   if (CURRENT_USER.role !== "user") {
     const data = await api("/api/v1/catalogs").catch(() => ({ ativos: [], cercas: [] }));
@@ -1098,7 +1188,8 @@ async function createVoucher(e) {
   e.preventDefault();
   const msg = document.getElementById("voucher-msg");
   try {
-    const res = await api("/api/v1/vouchers", { method: "POST", body: JSON.stringify({ ativo_wikidados_id: document.getElementById("ativo").value, cerca_origem_id: document.getElementById("origem").value, cerca_destino_id: document.getElementById("destino").value, data_execucao: document.getElementById("data-exec").value }) });
+    const avs = (document.getElementById("voucher-aviarios").value || "").split(",").map(s => s.trim()).filter(Boolean);
+    const res = await api("/api/v1/vouchers", { method: "POST", body: JSON.stringify({ ativo_wikidados_id: document.getElementById("ativo").value, cerca_origem_id: document.getElementById("origem").value, cerca_destino_id: document.getElementById("destino").value, data_execucao: document.getElementById("data-exec").value, aviarios: avs }) });
     msg.innerHTML = `Voucher: <a href="${esc(res.tracking_url)}" target="_blank">${esc(res.tracking_url)}</a>`;
     loadVouchers();
   } catch (err) { msg.textContent = err.message; }
@@ -1108,6 +1199,7 @@ async function loadAdmin() {
   if (CURRENT_USER.role !== "admin") return;
   const [users, trucks, cfg] = await Promise.all([api("/api/v1/users"), api("/api/v1/ativos/all"), api("/api/v1/admin/settings")].map(p => p.catch(() => [])));
   if (cfg && cfg.min_trip_km != null) document.getElementById("cfg-min-km").value = cfg.min_trip_km;
+  if (cfg && cfg.default_queue_unit) document.getElementById("cfg-queue-unit").value = cfg.default_queue_unit;
   document.getElementById("list-users").innerHTML = users.map(u => `<div class="list-item"><span>${esc(u.username)}</span><span class="badge">${esc(u.role)}</span></div>`).join("");
   trucksAdminData = trucks;
   const garagens = [...new Set(trucks.map(t => t.garagem || "(Sem garagem)"))];
@@ -1159,7 +1251,7 @@ async function loadMdm() {
 function renderMdmList() {
   const q = (document.getElementById("mdm-filter").value || "").toLowerCase();
   const rows = mdmData.filter(g => !q || String(g.nucleo).includes(q) || (g.mtech_nome || "").toLowerCase().includes(q) || g.status_cadastro.includes(q));
-  document.getElementById("list-mdm").innerHTML = rows.map((g) => `<div class="list-item" style="cursor:pointer;" onclick="focusMdm(${g.nucleo})"><div><b>N${esc(g.nucleo)}</b> • ${esc(g.mtech_nome || g.cerca_nome || "-")}<br><small style="color:#475569">${esc(g.municipio || "")} • ${esc(g.qtd_aviarios || 1)} aviário(s) • ${esc(Math.round(g.area_total || 0))} m²</small></div><span class="badge ${g.status_cadastro==="pendente"?"badge-warn":""}">${esc(g.status_cadastro)}</span></div>`).join("") || "<small>Importe a planilha do MTech (.xlsx/.csv) para auditar.</small>";
+  document.getElementById("list-mdm").innerHTML = rows.map((g) => `<div class="list-item" style="cursor:pointer;" onclick="focusMdm(${g.nucleo})"><div><b>N${esc(g.nucleo)}</b> • ${esc(g.mtech_nome || g.cerca_nome || "-")}<br><small style="color:#475569">${esc(g.municipio || "")} • ${esc(g.qtd_aviarios || 1)} aviário(s) • ${esc(Math.round(g.area_total || 0))} m²${g.extensionista ? " • Ext: " + esc(g.extensionista) : ""}</small></div><span class="badge ${g.status_cadastro==="pendente"?"badge-warn":""}">${esc(g.status_cadastro)}</span></div>`).join("") || "<small>Importe a planilha do MTech (.xlsx/.csv) para auditar.</small>";
 }
 
 function focusMdm(nucleo) {
@@ -1169,7 +1261,7 @@ function focusMdm(nucleo) {
   if (!g) return;
   const lat = g.lat_centro ?? g.mtech_lat, lng = g.lng_centro ?? g.mtech_lng;
   if (lat != null && lng != null) {
-    L.marker([lat, lng]).bindPopup(`<b>N${esc(g.nucleo)}</b><br>${esc(g.mtech_nome || g.cerca_nome || "")}`).addTo(mdmLayer).openPopup();
+    L.marker([lat, lng]).bindPopup(`<b>N${esc(g.nucleo)}</b><br>Responsável: ${esc(g.mtech_nome || g.cerca_nome || "-")}${g.extensionista ? "<br>Extensionista: " + esc(g.extensionista) : ""}`).addTo(mdmLayer).openPopup();
     if (g.geo_tipo === "circle" && g.raio_metros) {
       L.circle([lat, lng], { radius: g.raio_metros, color: "#0047AB", fillColor: "#00A8E8", fillOpacity: 0.25 }).addTo(mdmLayer);
       mdmMap.setView([lat, lng], 15);
@@ -1220,8 +1312,12 @@ async function createUser(e) {
 async function saveAdminSettings(e) {
   e.preventDefault();
   const val = parseFloat(document.getElementById("cfg-min-km").value);
-  await api("/api/v1/admin/settings", { method: "PATCH", body: JSON.stringify({ min_trip_km: val }) });
-  document.getElementById("cfg-msg").textContent = `Distância mínima atualizada para ${val} km.`;
+  const unit = (document.getElementById("cfg-queue-unit").value || "").trim() || "EXPEDICAO FABRICA 2";
+  await api("/api/v1/admin/settings", { method: "PATCH", body: JSON.stringify({ min_trip_km: val, default_queue_unit: unit }) });
+  queueData.default_queue_unit = unit;
+  queueFilter = unit;
+  renderQueueSections();
+  document.getElementById("cfg-msg").textContent = `Regras salvas: mín ${val} km • Fila padrão: ${unit}.`;
 }
 
 const updateTruck = (id, perfil_frota, base_cerca_id) => api(`/api/v1/ativos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ perfil_frota, base_cerca_id }) });
