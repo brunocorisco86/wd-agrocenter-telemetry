@@ -754,6 +754,25 @@ class PostgresVoucherRepository:
             conn.commit()
         return len(params)
 
+    def get_mdm_nucleo_for_cerca(self, nucleo: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        m.nucleo, m.nome, m.lat, m.lng,
+                        c.wikidados_id AS cerca_id
+                    FROM wikidados.mdm_granjas m
+                    LEFT JOIN wikidados.cercas c
+                        ON UPPER(TRIM(c.nome)) = 'N' || m.nucleo::text
+                       AND UPPER(c.categoria) LIKE '%%AVICULTURA%%'
+                    WHERE m.nucleo = %s
+                    LIMIT 1
+                    """,
+                    (nucleo,),
+                )
+                return cur.fetchone()
+
     def list_mdm_audit(self) -> list[dict[str, Any]]:
         """Cruza 1:1 nucleo MTech (int) com cerca WikiDados 'N<nucleo>' em AVICULTURA."""
         sql = """

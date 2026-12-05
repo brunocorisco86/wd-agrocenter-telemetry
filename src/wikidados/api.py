@@ -58,6 +58,7 @@ class VoucherRepoProtocol(Protocol):
     def bulk_update_ativos_rows(self, rows: list[tuple[str, str, str]]) -> int: ...
     def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int: ...
     def upsert_mdm_aviarios(self, aviarios: list[dict[str, Any]]) -> int: ...
+    def get_mdm_nucleo_for_cerca(self, nucleo: int) -> dict[str, Any] | None: ...
     def list_mdm_audit(self) -> list[dict[str, Any]]: ...
     def get_latest_fleet_positions(self) -> list[dict[str, Any]]: ...
     def list_trips(
@@ -930,6 +931,51 @@ def create_app(
         saved = db_repo.upsert_mdm_granjas(bundle["granjas"])
         saved_av = db_repo.upsert_mdm_aviarios(bundle["aviarios"])
         return {"importados": saved, "aviarios_importados": saved_av}
+
+    @app.post("/api/v1/mdm/granjas/{nucleo}/criar-cerca", status_code=status.HTTP_201_CREATED)
+    def create_mdm_geofence(nucleo: int, request: Request) -> dict[str, Any]:
+        _require_role(request, "supervisor")
+        rec = db_repo.get_mdm_nucleo_for_cerca(nucleo)
+        if not rec:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Núcleo não encontrado no MDM")
+        if rec.get("cerca_id"):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Geocerca N{nucleo} já cadastrada")
+        if rec.get("lat") is None or rec.get("lng") is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Núcleo sem coordenadas no MTech")
+
+        descricao = f"N{nucleo}"
+        observacao = str(rec.get("nome") or "").strip()
+        payload = {
+            "descricao": descricao,
+            "categoria": "AVICULTURA",
+            "idCategoria": "f51901ee-8f77-4c6a-a8c4-d3b796616338",
+            "observacao": observacao,
+            "cor": "rgb(220,20,60)",
+            "geoPosicao": {
+                "tipo": "circle",
+                "coordinates": {"lat": float(rec["lat"]), "lng": float(rec["lng"])},
+                "radius": 200,
+            },
+        }
+        try:
+            wd_resp = wd_client.criar_cerca(payload) or {}
+        except WikiDadosError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Falha ao criar geocerca na WikiDados (HTTP {exc.status_code})",
+            ) from exc
+
+        created_item = wd_resp.get("payload") if isinstance(wd_resp, dict) else None
+        if isinstance(created_item, dict) and created_item.get("_id"):
+            db_repo.upsert_cercas([created_item])
+        else:
+            cercas_resp = wd_client.listar_cercas() or {}
+            cercas = cercas_resp.get("payload", []) if isinstance(cercas_resp, dict) else []
+            if cercas:
+                db_repo.upsert_cercas(cercas)
+
+        logger.info("mdm_geofence_created", extra={"nucleo": nucleo, "descricao": descricao})
+        return {"status": "created", "descricao": descricao, "observacao": observacao, "radius": 200}
 
     @app.get("/api/v1/vouchers")
     def list_vouchers(request: Request) -> list[dict[str, Any]]:

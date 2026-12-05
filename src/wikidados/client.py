@@ -81,3 +81,6 @@ class WikiDadosClient:
 
     def criar_entrega_sequenciada(self, payload: dict[str, Any]) -> Any:
         return self.request("POST", "/entrega_sequenciada", payload=payload)
+
+    def criar_cerca(self, payload: dict[str, Any]) -> Any:
+        return self.request("POST", "/cerca", payload=payload)

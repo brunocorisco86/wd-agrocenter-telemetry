@@ -50,6 +50,11 @@ class FakeWikiDadosClient:
         self.created_deliveries.append(payload)
         return {"status": 200, "payload": {"_id": "wd-entrega-999"}}
 
+    def criar_cerca(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.created_cercas = getattr(self, "created_cercas", [])
+        self.created_cercas.append(payload)
+        return {"status": 200, "payload": {"_id": "wd-cerca-new", **payload}}
+
 
 class FakeVoucherRepo:
     def __init__(self) -> None:
@@ -224,6 +229,12 @@ class FakeVoucherRepo:
 
     def upsert_mdm_aviarios(self, aviarios: list[dict[str, Any]]) -> int:
         return len(aviarios)
+
+    def get_mdm_nucleo_for_cerca(self, nucleo: int) -> dict[str, Any] | None:
+        g = self.mdm_granjas.get(nucleo)
+        if not g:
+            return None
+        return {"nucleo": nucleo, "nome": g.get("nome", ""), "lat": g.get("lat"), "lng": g.get("lng"), "cerca_id": None}
 
     def upsert_mdm_granjas(self, granjas: list[dict[str, Any]]) -> int:
         for g in granjas:
@@ -414,6 +425,14 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.post("/api/v1/mdm/granjas/import", json={"csv_text": "nucleo;nome;municipio\n101;Granja 101;Palotina\n999;Granja Pendente;Toledo"}).json()["importados"] == 2
     mdm_rows = client.get("/api/v1/mdm/granjas").json()
     assert len(mdm_rows) == 2 and mdm_rows[0]["status_cadastro"] == "pendente"
+    assert client.post("/api/v1/mdm/granjas/999/criar-cerca").status_code == 422
+    assert client.post("/api/v1/mdm/granjas/import", json={"csv_text": "nucleo;nome;municipio;lat;lng\n999;Granja Pendente;Toledo;-24.28;-53.84"}).json()["importados"] == 1
+    r_cerca = client.post("/api/v1/mdm/granjas/999/criar-cerca")
+    assert r_cerca.status_code == 201
+    assert r_cerca.json()["descricao"] == "N999"
+    assert r_cerca.json()["observacao"] == "Granja Pendente"
+    assert wd.created_cercas[0]["categoria"] == "AVICULTURA"
+    assert wd.created_cercas[0]["geoPosicao"]["radius"] == 200
 
     assert client.get("/api/v1/rodagem?preset=7d").json()["totais"]["km_total"] == 22.5
     assert client.delete(f"/api/v1/vouchers/{token}").json()["status"] == "deleted"

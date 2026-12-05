@@ -1472,10 +1472,33 @@ async function loadMdm() {
   renderMdmList();
 }
 
+async function createMdmGeofence(nucleo) {
+  const g = mdmData.find(x => x.nucleo === nucleo);
+  const resp = g ? (g.mtech_nome || "-") : "-";
+  if (!confirm(`Cadastrar geocerca N${nucleo} (AVICULTURA, raio 200m) na WikiDados?\nResponsável: ${resp}`)) return;
+  const msg = document.getElementById("mdm-msg");
+  if (msg) msg.textContent = `Criando geocerca N${nucleo} na WikiDados...`;
+  try {
+    const res = await api(`/api/v1/mdm/granjas/${encodeURIComponent(nucleo)}/criar-cerca`, { method: "POST" });
+    await Promise.all([loadMdm(), loadMapGeofences()]);
+    if (msg) msg.textContent = `Geocerca ${res.descricao} (${res.radius}m) criada com sucesso.`;
+    focusMdm(nucleo);
+  } catch (err) {
+    if (msg) msg.textContent = err.message || `Erro ao criar geocerca N${nucleo}.`;
+  }
+}
+
 function renderMdmList() {
   const q = (document.getElementById("mdm-filter").value || "").toLowerCase();
+  const isSup = CURRENT_USER && CURRENT_USER.role !== "user";
   const rows = mdmData.filter(g => !q || String(g.nucleo).includes(q) || (g.mtech_nome || "").toLowerCase().includes(q) || g.status_cadastro.includes(q));
-  document.getElementById("list-mdm").innerHTML = rows.map((g) => `<div class="list-item" style="cursor:pointer;" onclick="focusMdm(${g.nucleo})"><div><b>N${esc(g.nucleo)}</b> • ${esc(g.mtech_nome || g.cerca_nome || "-")}<br><small style="color:#475569">${esc(g.municipio || "")} • ${esc(g.qtd_aviarios || 1)} aviário(s) • ${esc(Math.round(g.area_total || 0))} m²${g.extensionista ? " • Ext: " + esc(g.extensionista) : ""}</small></div><span class="badge ${g.status_cadastro==="pendente"?"badge-warn":""}">${esc(g.status_cadastro)}</span></div>`).join("") || "<small>Importe a planilha do MTech (.xlsx/.csv) para auditar.</small>";
+  document.getElementById("list-mdm").innerHTML = rows.map((g) => {
+    const canCreate = isSup && g.status_cadastro === "pendente" && g.mtech_lat != null && g.mtech_lng != null;
+    const actionBtn = canCreate
+      ? `<button class="btn btn-gold btn-sm" type="button" onclick="event.stopPropagation(); createMdmGeofence(${g.nucleo})">+ Cerca 200m</button>`
+      : "";
+    return `<div class="list-item" style="cursor:pointer;" onclick="focusMdm(${g.nucleo})"><div><b>N${esc(g.nucleo)}</b> • ${esc(g.mtech_nome || g.cerca_nome || "-")}<br><small style="color:#475569">${esc(g.municipio || "")} • ${esc(g.qtd_aviarios || 1)} aviário(s) • ${esc(Math.round(g.area_total || 0))} m²${g.extensionista ? " • Ext: " + esc(g.extensionista) : ""}</small></div><span style="display:flex;gap:6px;align-items:center;">${actionBtn}<span class="badge ${g.status_cadastro==="pendente"?"badge-warn":""}">${esc(g.status_cadastro)}</span></span></div>`;
+  }).join("") || "<small>Importe a planilha do MTech (.xlsx/.csv) para auditar.</small>";
 }
 
 function focusMdm(nucleo) {
