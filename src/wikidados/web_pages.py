@@ -207,6 +207,18 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
   .list-item { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .badge { padding: 3px 8px; border-radius: 6px; font-size: .74rem; font-weight: 700; background: #E0F2FE; color: var(--cobalt); }
   .badge-warn { background: #FEF3C7; color: var(--gold-dark); }
+  .alarm-pill { display: none; align-items: center; gap: 4px; min-height: 34px; padding: 4px 10px; border-radius: 999px; border: 1px solid #FCA5A5; background: #FEE2E2; color: #991B1B; font-size: .76rem; font-weight: 800; cursor: pointer; }
+  .grid-kpi { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .grid-kpi .kpi { padding: 10px; }
+  .grid-kpi .kpi h2 { font-size: .78rem; margin-bottom: 2px; }
+  .grid-kpi .kpi-val { font-size: 1.3rem; margin: 2px 0; }
+  .grid-kpi .kpi-sub { font-size: .68rem; }
+  .kpi-map-wrap { position: relative; }
+  .kpi-map-wrap.expanded { position: fixed; inset: 0; z-index: 2500; background: #FFF; padding: 10px; display: flex; flex-direction: column; }
+  .kpi-map-wrap.expanded #kpi-map { height: calc(100dvh - 60px) !important; flex: 1; }
+  .kpi-expand-btn { position: absolute; top: 10px; right: 10px; z-index: 600; box-shadow: 0 2px 6px rgba(15,23,42,.25); }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { background: #E0F2FE; }
   .msg { font-size: .85rem; font-weight: 600; color: var(--cobalt); margin-top: 6px; }
   .desktop-only { display: none; }
   .mobile-only { display: flex; }
@@ -221,6 +233,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
     .nav-btn { flex: 0 0 auto; flex-direction: row; padding: 10px 18px; font-size: .9rem; gap: 6px; }
     .nav-btn.active { border-top: 0; border-bottom: 3px solid var(--gold); }
     .grid-2 { grid-template-columns: repeat(2, 1fr); }
+    .grid-3 { grid-template-columns: repeat(3, 1fr); }
     .grid-4 { grid-template-columns: repeat(4, 1fr); }
     #map { height: calc(100vh - 220px); }
   }
@@ -230,6 +243,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 <header class="topbar">
   <div><h1>C.Vale • Telemetria</h1><small id="sync-status">Acesso restrito</small></div>
   <div id="header-actions" style="display:none; gap:8px; align-items:center;">
+    <button id="alarm-btn" class="alarm-pill" type="button" onclick="openAlarmsView()" title="Veículos > 300 min na fila (Estacionado / Sensor)">🚨 <span id="alarm-count">0</span></button>
     <button class="btn btn-cyan btn-sm" onclick="refreshAll()">Atualizar</button>
     <button class="btn btn-gold btn-sm desktop-only" onclick="logout()">Sair</button>
   </div>
@@ -307,6 +321,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         <button class="seg-btn" onclick="switchDashSeg('rodagem', this)">Rodagem / Km</button>
         <button class="seg-btn" onclick="switchDashSeg('pois', this)">POIs</button>
         <button class="seg-btn" onclick="switchDashSeg('audit', this)">Auditoria</button>
+        <button class="seg-btn" id="seg-btn-alarms" onclick="switchDashSeg('alarms', this)">🚨 Alarmes</button>
       </div>
       <div id="dash-seg-queue">
         <div class="chips" id="queue-filters" style="margin-bottom:8px;"></div>
@@ -332,15 +347,31 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
             <button class="btn btn-gold btn-sm" type="button" onclick="exportDeliveriesXlsx()">Planilha (.xlsx)</button>
           </span>
         </h2>
-        <div class="form-row" style="grid-template-columns: 1fr auto auto auto; align-items:center;">
+        <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items:center;">
+          <input id="deliv-search" placeholder="Pesquisar produtor, núcleo ou placa..." oninput="renderDeliveriesTable()" style="min-height:38px;">
           <input id="deliv-uid-input" placeholder="Extrair entrega por UID (ex: 8+ chars)..." style="min-height:38px;">
-          <button class="btn btn-primary btn-sm" type="button" onclick="openByUid('delivery')">Mapa / PNG</button>
-          <button class="btn btn-cyan btn-sm" type="button" onclick="downloadUidFile('delivery','kmz')">KMZ</button>
-          <button class="btn btn-gold btn-sm" type="button" onclick="downloadUidFile('delivery','xlsx')">XLSX</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" type="button" onclick="openByUid('delivery')">Mapa / PNG</button>
+            <button class="btn btn-cyan btn-sm" type="button" onclick="downloadUidFile('delivery','kmz')">KMZ</button>
+            <button class="btn btn-gold btn-sm" type="button" onclick="downloadUidFile('delivery','xlsx')">XLSX</button>
+          </div>
+        </div>
+        <div class="chips" id="deliv-type-chips">
+          <button class="chip active" type="button" onclick="setDelivType('Todos', this)">Todos</button>
+          <button class="chip" type="button" onclick="setDelivType('racao_frango', this)">Ração Frango</button>
+          <button class="chip" type="button" onclick="setDelivType('racao_peixe', this)">Ração Peixe</button>
+          <button class="chip" type="button" onclick="setDelivType('outros', this)">Outros</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Associado</th><th>Núcleo</th><th>Permanência</th><th>Placa</th><th>Município / Área / Cap.</th><th>UID</th></tr></thead>
+            <thead><tr>
+              <th class="sortable" onclick="sortDeliveries('associado_nome')">Associado <span id="sort-associado_nome"></span></th>
+              <th class="sortable" onclick="sortDeliveries('nucleo')">Núcleo <span id="sort-nucleo"></span></th>
+              <th class="sortable" onclick="sortDeliveries('permanencia_min')">Permanência <span id="sort-permanencia_min"></span></th>
+              <th class="sortable" onclick="sortDeliveries('placa')">Placa <span id="sort-placa"></span></th>
+              <th class="sortable" onclick="sortDeliveries('municipio')">Município / Área / Cap. <span id="sort-municipio"></span></th>
+              <th>UID</th>
+            </tr></thead>
             <tbody id="list-deliveries"></tbody>
           </table>
         </div>
@@ -443,6 +474,10 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         </div>
         <div id="list-audit"></div>
       </div>
+      <div id="dash-seg-alarms" class="card" style="display:none;">
+        <h2>🚨 Alarmes de Pátio (&gt; 300 min • Estacionado / Inatividade de Sensor)</h2>
+        <div id="list-alarms"></div>
+      </div>
     </section>
 
     <!-- Modal Rota & Local do Veículo (Dashboards) -->
@@ -488,12 +523,12 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           </div>
         </div>
       </div>
-      <div class="grid grid-3">
-        <div class="card kpi" style="cursor:pointer; border-color:#0047AB;" onclick="selectKpiMetric('speed', this)"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (heatmap maiores velocidades)</div></div>
-        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('brake', this)"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas (pontos exatos)</div></div>
-        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('security', this)"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Heatmap de ocorrências</div></div>
+      <div class="grid-kpi">
+        <div class="card kpi" style="cursor:pointer; border-color:#0047AB;" onclick="selectKpiMetric('speed', this)"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h • maiores vel.</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('brake', this)"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas • pontos</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('security', this)"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Heatmap de risco</div></div>
       </div>
-      <div class="card" style="margin-top:12px;">
+      <div class="card" style="margin-top:10px;">
         <h2>
           <span>Mapa KPI — <span id="kpi-heat-title">Velocidade Média</span></span>
           <span class="seg-bar" style="margin:0; padding:0;">
@@ -501,7 +536,15 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
             <button class="seg-btn" id="btn-kpi-mode-pts" type="button" onclick="setKpiMapMode('points', this)">Pontos</button>
           </span>
         </h2>
-        <div id="kpi-map" style="width:100%; height:340px; border-radius:12px; border:1px solid #E2E8F0;"></div>
+        <div id="kpi-map-wrap" class="kpi-map-wrap">
+          <button id="btn-kpi-expand" class="btn btn-primary btn-sm kpi-expand-btn" type="button" onclick="toggleKpiMapExpand()">Ampliar</button>
+          <div id="kpi-map" style="width:100%; height:340px; border-radius:12px; border:1px solid #E2E8F0;"></div>
+        </div>
+        <div id="kpi-legend" class="legend">
+          <span><i class="dot" style="background:#0047AB"></i>Velocidade: heatmap das maiores velocidades</span>
+          <span><i class="dot" style="background:#D4A017"></i>Frenagem / Eventos: pontos exatos clicáveis</span>
+          <span><i class="dot" style="background:#DC2626"></i>Segurança: concentração de ocorrências</span>
+        </div>
       </div>
       <div class="card" style="margin-top:12px;">
         <h2>Categorias de Eventos (clique para ver no mapa)</h2>
@@ -586,7 +629,9 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
             </div>
             <div>
               <label for="cfg-queue-unit">Unidade padrão Fila da Fábrica</label>
-              <input id="cfg-queue-unit" placeholder="EXPEDICAO FABRICA 2" value="EXPEDICAO FABRICA 2" required>
+              <select id="cfg-queue-unit" required>
+                <option value="EXPEDICAO FABRICA 2">EXPEDICAO FABRICA 2</option>
+              </select>
             </div>
             <button class="btn btn-gold" type="submit">Salvar Regras</button>
           </form>
@@ -645,7 +690,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
 const BASE = "__BASE_PATH__";
 const COLORS = { racao_frango: "#0047AB", racao_peixe: "#00A8E8", aves_vivas: "#D4A017", peixe_vivo: "#0E7490", suinos: "#7C3AED", abatedouro: "#0F172A", outros: "#64748B" };
 let map, layerGroup, focusLayer, mdmMap, mdmLayer, routeMap, routeLayer, kpiMap, kpiHeatLayer, kpiPointsLayer;
-let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], queueData = { em_fila: [], historico_saidas: [], default_queue_unit: "EXPEDICAO FABRICA 2" }, queueFilter = "", queueMap = null, queueLayer = null, lastRoutePts = [], lastRouteLabel = "rota", activeProfile = "Todos", activeKpiMetric = "speed", kpiMapMode = "heat", lastKpiData = {}, CURRENT_USER = null;
+let fleetData = [], mapGeofences = [], mdmData = [], trucksAdminData = [], deliveriesData = [], delivTypeFilter = "Todos", delivSort = { col: "chegada_at", asc: false }, queueData = { em_fila: [], historico_saidas: [], default_queue_unit: "EXPEDICAO FABRICA 2" }, queueFilter = "", queueMap = null, queueLayer = null, lastRoutePts = [], lastRouteLabel = "rota", activeProfile = "Todos", activeKpiMetric = "speed", kpiMapMode = "heat", lastKpiData = {}, CURRENT_USER = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path, opts = {}) {
@@ -669,12 +714,20 @@ function toggleFocusPanel() {
 function switchDashSeg(seg, btnEl) {
   document.querySelectorAll("#tab-dashboards .seg-btn").forEach(b => b.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
-  ["queue", "deliveries", "trips", "rodagem", "pois", "audit"].forEach(s => {
+  ["queue", "deliveries", "trips", "rodagem", "pois", "audit", "alarms"].forEach(s => {
     document.getElementById(`dash-seg-${s}`).style.display = s === seg ? "block" : "none";
   });
   if (seg === "audit") loadAuditVisits();
   if (seg === "rodagem") loadRodagem();
+  if (seg === "alarms") renderAlarmsSection();
   if (seg === "queue" && queueMap) setTimeout(() => { queueMap.invalidateSize(); renderQueueSections(); }, 120);
+}
+
+function openAlarmsView() {
+  document.querySelectorAll(".nav-btn, .view").forEach(el => el.classList.remove("active"));
+  document.querySelectorAll('.nav-btn[data-tab="dashboards"]').forEach(b => b.classList.add("active"));
+  document.getElementById("tab-dashboards").classList.add("active");
+  switchDashSeg("alarms", document.getElementById("seg-btn-alarms"));
 }
 
 document.querySelectorAll(".nav-btn").forEach(btn => btn.onclick = () => {
@@ -723,6 +776,13 @@ async function loadMapGeofences() {
   const prods = mapGeofences.filter(g => (g.categoria || "").toUpperCase().includes("AVICULTURA"));
   document.getElementById("map-fabrica-sel").innerHTML = fabs.map(f => `<option value="${esc(f.wikidados_id)}">${esc(f.nome)}</option>`).join("");
   document.getElementById("map-produtor-sel").innerHTML = prods.map(p => `<option value="${esc(p.wikidados_id)}">${esc(p.nome)}${p.associado_nome ? " • " + esc(p.associado_nome) : ""}</option>`).join("");
+  const qSel = document.getElementById("cfg-queue-unit");
+  if (qSel) {
+    const cur = qSel.value || "EXPEDICAO FABRICA 2";
+    const units = [...new Set(["EXPEDICAO FABRICA 2", ...mapGeofences.filter(g => { const c = (g.categoria || "").toUpperCase(); return c.includes("FABRICA") || c.includes("ABATEDOURO"); }).map(g => g.nome)])];
+    qSel.innerHTML = units.map(u => `<option value="${esc(u)}">${esc(u)}</option>`).join("");
+    qSel.value = cur;
+  }
 }
 
 function focusMapGeofence(selectId) {
@@ -871,6 +931,13 @@ function initQueueMap() {
 function renderQueueSections() {
   const qOpen = queueData.em_fila || [];
   const qClosed = queueData.historico_saidas || [];
+  const alarms = qOpen.filter(x => Number(x.tempo_atual_min || 0) > 300);
+  const aBtn = document.getElementById("alarm-btn");
+  if (aBtn) {
+    aBtn.style.display = alarms.length ? "inline-flex" : "none";
+    document.getElementById("alarm-count").textContent = String(alarms.length);
+  }
+  renderAlarmsSection();
   const geoUnits = mapGeofences.filter(g => {
     const cat = (g.categoria || "").toUpperCase();
     return cat.includes("FABRICA") || cat.includes("ABATEDOURO");
@@ -941,6 +1008,15 @@ function renderQueueSections() {
   }
 }
 
+function renderAlarmsSection() {
+  const el = document.getElementById("list-alarms");
+  if (!el) return;
+  const alarms = (queueData.em_fila || []).filter(x => Number(x.tempo_atual_min || 0) > 300);
+  el.innerHTML = alarms.length
+    ? alarms.map(q => `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><b>🚨 ${esc(q.placa)}</b> • ${esc(q.cerca_nome)}<br><small style="color:#991B1B">Entrada: ${new Date(q.entered_at).toLocaleString("pt-BR")} • Possível estacionado ou falha de sensor/hardware</small></div><span class="badge badge-warn">${Math.round(Number(q.tempo_atual_min || 0))} min</span></div>`).join("")
+    : "<small>Nenhum veículo acima de 300 min em pátio.</small>";
+}
+
 async function loadPois() {
   const preset = document.getElementById("poi-preset").value;
   const pois = await api(`/api/v1/poi-visits?preset=${encodeURIComponent(preset)}`).catch(() => []);
@@ -981,10 +1057,36 @@ function exportAuditXlsx() {
   window.location.href = `${BASE}/api/v1/audit/visits/export.xlsx?${_auditQs()}`;
 }
 
-async function loadDeliveries() {
-  const preset = document.getElementById("deliv-preset").value;
-  const deliv = await api(`/api/v1/feed-deliveries?preset=${encodeURIComponent(preset)}`).catch(() => []);
-  document.getElementById("list-deliveries").innerHTML = deliv.map(d => {
+function setDelivType(tipo, btnEl) {
+  delivTypeFilter = tipo;
+  document.querySelectorAll("#deliv-type-chips .chip").forEach(c => c.classList.remove("active"));
+  if (btnEl) btnEl.classList.add("active");
+  renderDeliveriesTable();
+}
+
+function sortDeliveries(col) {
+  if (delivSort.col === col) delivSort.asc = !delivSort.asc;
+  else { delivSort.col = col; delivSort.asc = true; }
+  renderDeliveriesTable();
+}
+
+function renderDeliveriesTable() {
+  const q = (document.getElementById("deliv-search")?.value || "").toLowerCase().trim();
+  const filtered = deliveriesData.filter(d => {
+    if (delivTypeFilter !== "Todos" && (d.perfil_frota || "outros") !== delivTypeFilter) return false;
+    if (!q) return true;
+    return (`${d.associado_nome || ""} ${d.nucleo || ""} ${d.placa || ""} ${d.extensionista || ""}`).toLowerCase().includes(q);
+  });
+  filtered.sort((a, b) => {
+    const va = a[delivSort.col] ?? "", vb = b[delivSort.col] ?? "";
+    const cmp = (typeof va === "number" && typeof vb === "number") ? (va - vb) : String(va).localeCompare(String(vb), "pt-BR", { numeric: true });
+    return delivSort.asc ? cmp : -cmp;
+  });
+  ["associado_nome", "nucleo", "permanencia_min", "placa", "municipio"].forEach(c => {
+    const sp = document.getElementById(`sort-${c}`);
+    if (sp) sp.textContent = delivSort.col === c ? (delivSort.asc ? "▲" : "▼") : "";
+  });
+  document.getElementById("list-deliveries").innerHTML = filtered.map(d => {
     const uid = String(d.delivery_uid || d.id || "");
     return `<tr style="cursor:pointer;" onclick="openRecordRoute('delivery','${esc(uid)}')">
       <td><b>${esc(d.associado_nome || "-")}</b><br><small style="color:#475569">${esc(d.extensionista || "")}</small></td>
@@ -997,13 +1099,20 @@ async function loadDeliveries() {
   }).join("") || `<tr><td colspan="6"><small>Sem entregas registradas no período</small></td></tr>`;
 }
 
+async function loadDeliveries() {
+  const preset = document.getElementById("deliv-preset").value;
+  deliveriesData = await api(`/api/v1/feed-deliveries?preset=${encodeURIComponent(preset)}`).catch(() => []);
+  renderDeliveriesTable();
+}
+
 async function loadTrips() {
   const preset = document.getElementById("trip-preset").value;
   const trips = await api(`/api/v1/trips?preset=${encodeURIComponent(preset)}`).catch(() => []);
   const isSup = CURRENT_USER.role === "supervisor" || CURRENT_USER.role === "admin";
   document.getElementById("list-trips").innerHTML = trips.map(t => {
     const uid = String(t.trip_uid || t.id || "");
-    return `<div class="list-item"><div style="cursor:pointer;" onclick="openRecordRoute('trip','${esc(uid)}')"><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${esc(t.km_rodado)} km) <span class="badge">${esc(uid.slice(0, 8))}</span> ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(uid)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(uid)}','reparo')">Reparo</button></div>` : ""}</div>`;
+    const kmStr = Number(t.km_rodado || 0).toFixed(1);
+    return `<div class="list-item"><div style="cursor:pointer;" onclick="openRecordRoute('trip','${esc(uid)}')"><b>${esc(t.placa)}</b> ${esc(t.origem_nome)} &rarr; ${esc(t.destino_nome || "Em rota")} (${kmStr} km) <span class="badge">${esc(uid.slice(0, 8))}</span> ${t.excecao_tipo ? `<span class="badge badge-warn">${esc(t.excecao_tipo)}</span>` : ""}</div>${isSup ? `<div><button class="btn btn-gold btn-sm" onclick="classifyTrip('${esc(uid)}','pernoite_casa')">Casa</button> <button class="btn btn-cyan btn-sm" onclick="classifyTrip('${esc(uid)}','reparo')">Reparo</button></div>` : ""}</div>`;
   }).join("") || "<small>Sem viagens registradas no período</small>";
 }
 
@@ -1060,7 +1169,7 @@ async function openRecordRoute(kind, uid) {
   routeMap.fitBounds(line.getBounds(), { padding: [25, 25] });
   document.getElementById("route-modal-info").textContent = kind === "delivery"
     ? `UID: ${rec.delivery_uid} • Permanência: ${rec.permanencia_min} min • ${rec.municipio || ""} • Extensionista: ${rec.extensionista || "-"}`
-    : `UID: ${rec.trip_uid} • Km: ${rec.km_rodado} • ${rec.origem_nome} → ${rec.destino_nome || "Em rota"}`;
+    : `UID: ${rec.trip_uid} • Km: ${Number(rec.km_rodado || 0).toFixed(1)} • ${rec.origem_nome} → ${rec.destino_nome || "Em rota"}`;
 }
 
 async function loadDashboards() {
@@ -1120,6 +1229,15 @@ function initKpiMap() {
   kpiMap = L.map("kpi-map").setView([-24.28, -53.84], 10);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OSM" }).addTo(kpiMap);
   kpiPointsLayer = L.layerGroup().addTo(kpiMap);
+}
+
+function toggleKpiMapExpand() {
+  const wrap = document.getElementById("kpi-map-wrap");
+  const btn = document.getElementById("btn-kpi-expand");
+  if (!wrap || !btn) return;
+  const exp = wrap.classList.toggle("expanded");
+  btn.textContent = exp ? "Voltar ao normal" : "Ampliar";
+  setTimeout(() => { if (kpiMap) kpiMap.invalidateSize(); }, 120);
 }
 
 function setKpiMapMode(mode, btnEl) {

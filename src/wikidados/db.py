@@ -12,6 +12,8 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from .geo import sinuosity_adjusted_km
+
 from .discovery import compute_cerca_center, extract_label
 
 SCHEMA_SQL_PATH = Path(__file__).with_name("schema.sql")
@@ -963,12 +965,18 @@ class PostgresVoucherRepository:
         end_dt: datetime | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
+        poi_filter = (
+            "cerca_role = 'poi' AND ("
+            "permanencia_min > 3.0 OR "
+            "(exited_at IS NULL AND EXTRACT(EPOCH FROM (NOW() - entered_at)) / 60.0 > 3.0)"
+            ")"
+        )
         with self._connect() as conn:
             with conn.cursor() as cur:
                 if start_dt and end_dt:
                     cur.execute(
                         "SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
-                        "FROM wikidados.eventos_cerca WHERE cerca_role = 'poi' "
+                        f"FROM wikidados.eventos_cerca WHERE {poi_filter} "
                         "AND entered_at BETWEEN %s AND %s "
                         "ORDER BY cerca_categoria, entered_at DESC LIMIT %s",
                         (start_dt, end_dt, limit),
@@ -976,7 +984,7 @@ class PostgresVoucherRepository:
                 else:
                     cur.execute(
                         "SELECT ativo_wikidados_id, placa, cerca_nome, cerca_categoria, entered_at, exited_at, permanencia_min "
-                        "FROM wikidados.eventos_cerca WHERE cerca_role = 'poi' "
+                        f"FROM wikidados.eventos_cerca WHERE {poi_filter} "
                         "ORDER BY cerca_categoria, entered_at DESC LIMIT %s",
                         (limit,),
                     )
@@ -1072,13 +1080,33 @@ class PostgresVoucherRepository:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
+                    "SELECT ativo_wikidados_id, started_at, km_rodado FROM wikidados.viagens_operacionais WHERE id = %s",
+                    (trip_id,),
+                )
+                trip_row = cur.fetchone()
+                final_km = round(float((trip_row or {}).get("km_rodado") or 0.0) + km_delta, 1)
+                if trip_row and trip_row.get("started_at"):
+                    cur.execute(
+                        """
+                        SELECT lat, lng FROM wikidados.posicoes_snapshot
+                        WHERE ativo_wikidados_id = %s AND captured_at BETWEEN %s AND %s
+                        ORDER BY captured_at ASC
+                        """,
+                        (trip_row["ativo_wikidados_id"], trip_row["started_at"], ended_at),
+                    )
+                    pts = [(float(r["lat"]), float(r["lng"])) for r in cur.fetchall() if r.get("lat") is not None and r.get("lng") is not None]
+                    if len(pts) >= 2:
+                        simp_km, _si = sinuosity_adjusted_km(pts, epsilon_km=0.05)
+                        if simp_km > 0:
+                            final_km = simp_km
+                cur.execute(
                     """
                     UPDATE wikidados.viagens_operacionais
                     SET destino_cerca_id = %s, destino_nome = %s, ended_at = %s,
-                        km_rodado = km_rodado + %s, tipo_viagem = %s, status = 'concluida'
+                        km_rodado = %s, tipo_viagem = %s, status = 'concluida'
                     WHERE id = %s
                     """,
-                    (destino_cerca_id, destino_nome, ended_at, km_delta, tipo_viagem, trip_id),
+                    (destino_cerca_id, destino_nome, ended_at, final_km, tipo_viagem, trip_id),
                 )
             conn.commit()
 
@@ -1131,7 +1159,7 @@ class PostgresVoucherRepository:
                 if start_dt and end_dt:
                     cur.execute(
                         "SELECT id, id AS trip_uid, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
-                        "started_at, ended_at, km_rodado, status, excecao_tipo, excecao_nota "
+                        "started_at, ended_at, ROUND(km_rodado::numeric, 1)::float AS km_rodado, status, excecao_tipo, excecao_nota "
                         "FROM wikidados.viagens_operacionais WHERE started_at BETWEEN %s AND %s "
                         "ORDER BY started_at DESC LIMIT %s",
                         (start_dt, end_dt, limit),
@@ -1139,7 +1167,7 @@ class PostgresVoucherRepository:
                 else:
                     cur.execute(
                         "SELECT id, id AS trip_uid, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, origem_nome, destino_nome, "
-                        "started_at, ended_at, km_rodado, status, excecao_tipo, excecao_nota "
+                        "started_at, ended_at, ROUND(km_rodado::numeric, 1)::float AS km_rodado, status, excecao_tipo, excecao_nota "
                         "FROM wikidados.viagens_operacionais ORDER BY started_at DESC LIMIT %s",
                         (limit,),
                     )
@@ -1153,7 +1181,7 @@ class PostgresVoucherRepository:
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT id AS trip_uid, ativo_wikidados_id, placa, perfil_frota, tipo_viagem, "
-                    "origem_nome, destino_nome, started_at, ended_at, km_rodado, status, excecao_tipo "
+                    "origem_nome, destino_nome, started_at, ended_at, ROUND(km_rodado::numeric, 1)::float AS km_rodado, status, excecao_tipo "
                     "FROM wikidados.viagens_operacionais "
                     "WHERE LOWER(id::text) LIKE %s ORDER BY started_at DESC LIMIT 1",
                     (f"{uid_clean}%",),

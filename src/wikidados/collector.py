@@ -154,7 +154,21 @@ class TelemetryProcessor:
             ativo_meta = ativos_map.get(ativo_id, {})
             perfil = ativo_meta.get("perfil_frota", "outros")
 
-            matched = next((c for c in cercas_enriched if point_in_cerca(lat_f, lng_f, c)), None)
+            open_ev = self._repo.get_open_cerca_event(ativo_id)
+            open_cerca_id = str(open_ev.get("cerca_wikidados_id") or "") if open_ev else ""
+            matched = next(
+                (
+                    c
+                    for c in cercas_enriched
+                    if point_in_cerca(
+                        lat_f,
+                        lng_f,
+                        c,
+                        buffer_m=50.0 if (c["_role"] == "poi" and str(c["wikidados_id"]) != open_cerca_id) else 0.0,
+                    )
+                ),
+                None,
+            )
             cerca_id = str(matched["wikidados_id"]) if matched else ""
             cerca_nome = str(matched.get("nome", "")) if matched else ""
             cerca_cat = str(matched.get("categoria", "")) if matched else ""
@@ -176,7 +190,6 @@ class TelemetryProcessor:
             )
 
             # 1. Transição de Geocerca (ENTRADA / SAIDA com threshold anti-jitter)
-            open_ev = self._repo.get_open_cerca_event(ativo_id)
             if open_ev:
                 if open_ev["cerca_wikidados_id"] == cerca_id:
                     if int(open_ev.get("miss_count") or 0) > 0:
@@ -275,20 +288,22 @@ class TelemetryProcessor:
                         lat_f,
                         lng_f,
                     )
+                    if vel_f <= 2.0 and km_delta < 0.08:
+                        km_delta = 0.0
                 if matched and cerca_role == "balanca":
                     origem_cat = next(
                         (c.get("categoria", "") for c in cercas if c["wikidados_id"] == open_trip["origem_cerca_id"]),
                         "",
                     )
                     tipo_viagem = _infer_trip_type(origem_cat, cerca_cat)
-                    total_km = round(float(open_trip.get("km_rodado") or 0.0) + km_delta, 2)
+                    total_km = round(float(open_trip.get("km_rodado") or 0.0) + km_delta, 1)
                     if total_km >= min_trip_km and tipo_viagem in ("fabrica_fabrica", "abatedouro_abatedouro"):
                         self._repo.close_trip(
                             trip_id=str(open_trip["id"]),
                             destino_cerca_id=cerca_id,
                             destino_nome=cerca_nome,
                             ended_at=now,
-                            km_delta=round(km_delta, 2),
+                            km_delta=round(km_delta, 1),
                             tipo_viagem=tipo_viagem,
                         )
                         trips_closed += 1
@@ -304,7 +319,7 @@ class TelemetryProcessor:
                     )
                     self._repo.update_trip_progress(
                         trip_id=str(open_trip["id"]),
-                        km_delta=round(km_delta, 2),
+                        km_delta=round(km_delta, 1),
                         lat=lat_f,
                         lng=lng_f,
                         excecao_tipo=exc_tipo,
