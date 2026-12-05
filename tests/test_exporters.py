@@ -8,10 +8,15 @@ from wikidados.mdm import parse_mtech_xlsx
 
 
 def test_build_kmz_produces_valid_kml_zip() -> None:
-    raw = build_kmz([{"placa": "ABC1D23", "lat": -24.28, "lng": -53.84, "velocidade": 50, "label": "excesso_velocidade"}])
+    raw = build_kmz(
+        [{"placa": "ABC1D23", "uid": "11111111-aaaa", "lat": -24.28, "lng": -53.84, "velocidade": 50, "label": "excesso_velocidade"}],
+        as_line=True,
+    )
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         assert "doc.kml" in zf.namelist()
         kml = zf.read("doc.kml").decode("utf-8")
+        assert "<name>1</name>" in kml
+        assert "UID: 11111111-aaaa" in kml
         assert "ABC1D23" in kml
         assert "-53.84,-24.28,0" in kml
 

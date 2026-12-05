@@ -18,9 +18,11 @@ def build_kmz(points: list[dict[str, Any]], title: str = "C.Vale Telemetria", as
         if lat is None or lng is None:
             continue
         line_coords.append(f"{lng},{lat},0")
-        name = html.escape(str(p.get("placa") or f"Ponto {idx}"))
+        name = html.escape(str(idx))
+        uid_part = f"UID: {p['uid']} | " if p.get("uid") else ""
+        placa_part = f"Placa: {p['placa']} | " if p.get("placa") else ""
         desc = html.escape(
-            f"{p.get('label') or ''} | Vel: {round(float(p.get('velocidade') or 0), 1)} km/h | {p.get('occurred_at') or ''}"
+            f"{placa_part}{uid_part}{p.get('label') or ''} | Vel: {round(float(p.get('velocidade') or 0), 1)} km/h | {p.get('occurred_at') or ''}"
         )
         placemarks.append(
             f"<Placemark><name>{name}</name><description>{desc}</description>"
