@@ -359,6 +359,22 @@ class PostgresVoucherRepository:
                 cur.execute(sql, (limit,))
                 return cur.fetchall()
 
+    def delete_voucher(self, voucher_token: str) -> bool:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM wikidados.entregas_voucher WHERE voucher_token = %s", (voucher_token,))
+                deleted = cur.rowcount > 0
+            conn.commit()
+        return deleted
+
+    def clear_all_vouchers(self) -> int:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM wikidados.entregas_voucher")
+                deleted = cur.rowcount
+            conn.commit()
+        return deleted
+
     def create_auto_factory_voucher(
         self,
         *,
@@ -1398,33 +1414,50 @@ class PostgresVoucherRepository:
                         """,
                         (start_val, end_val, cat_name, perfil, perfil),
                     )
-                elif metric in ("brake", "security"):
-                    cats = ("frenagem_brusca",) if metric == "brake" else ("seguranca", "excesso_velocidade", "marcha_lenta")
+                elif metric == "brake":
+                    eff_perfil = perfil or "aves_vivas"
                     cur.execute(
                         """
-                        SELECT lat, lng, 0.9 AS weight, descricao AS label, placa, velocidade, occurred_at
+                        SELECT lat, lng, 1.0 AS weight, descricao AS label, placa, velocidade, occurred_at
                         FROM wikidados.eventos_telemetria
                         WHERE occurred_at BETWEEN %s AND %s
                           AND lat IS NOT NULL AND lng IS NOT NULL
-                          AND categoria_evento = ANY(%s)
+                          AND categoria_evento = 'frenagem_brusca'
+                          AND perfil_frota = %s
+                        ORDER BY occurred_at DESC
+                        LIMIT 600
+                        """,
+                        (start_val, end_val, eff_perfil),
+                    )
+                elif metric == "security":
+                    cur.execute(
+                        """
+                        SELECT lat, lng,
+                               CASE WHEN categoria_evento = 'marcha_lenta' THEN 0.35 ELSE 1.0 END AS weight,
+                               descricao AS label, placa, velocidade, occurred_at
+                        FROM wikidados.eventos_telemetria
+                        WHERE occurred_at BETWEEN %s AND %s
+                          AND lat IS NOT NULL AND lng IS NOT NULL
+                          AND categoria_evento IN ('seguranca', 'excesso_velocidade', 'marcha_lenta')
                           AND (%s = '' OR perfil_frota = %s)
                         ORDER BY occurred_at DESC
                         LIMIT 600
                         """,
-                        (start_val, end_val, list(cats), perfil, perfil),
+                        (start_val, end_val, perfil, perfil),
                     )
                 else:
                     cur.execute(
                         """
                         SELECT s.lat, s.lng,
-                               CASE WHEN s.velocidade > 0 THEN LEAST(1.0, s.velocidade / 90.0) ELSE 0.3 END AS weight,
+                               LEAST(1.0, POWER(s.velocidade / 90.0, 2)) AS weight,
                                COALESCE(NULLIF(s.cerca_atual_nome, ''), 'Em rota') AS label,
                                s.placa, s.velocidade, s.captured_at AS occurred_at
                         FROM wikidados.posicoes_snapshot s
                         LEFT JOIN wikidados.ativos a ON a.wikidados_id = s.ativo_wikidados_id
                         WHERE s.captured_at BETWEEN %s AND %s
+                          AND s.velocidade > 0
                           AND (%s = '' OR COALESCE(a.perfil_frota, 'outros') = %s)
-                        ORDER BY s.captured_at DESC
+                        ORDER BY s.velocidade DESC, s.captured_at DESC
                         LIMIT 600
                         """,
                         (start_val, end_val, perfil, perfil),
@@ -1452,6 +1485,92 @@ class PostgresVoucherRepository:
             "eventos_por_categoria_24h": ev_map,
             "heatmap_points": [[p["lat"], p["lng"], p["weight"]] for p in map_points],
             "map_points": map_points,
+        }
+
+    def get_rodagem_summary(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        perfil_frota: str = "",
+    ) -> dict[str, Any]:
+        end_val = end_dt or datetime.now(timezone.utc)
+        start_val = start_dt or (end_val - timedelta(days=7))
+        perfil = (perfil_frota or "").strip()
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        COALESCE(ROUND(SUM(km_rodado)::numeric, 1), 0) AS km_total,
+                        COUNT(*) AS total_viagens,
+                        COALESCE(ROUND(AVG(km_rodado)::numeric, 1), 0) AS media_km_viagem
+                    FROM wikidados.viagens_operacionais
+                    WHERE started_at BETWEEN %s AND %s
+                      AND (%s = '' OR perfil_frota = %s)
+                    """,
+                    (start_val, end_val, perfil, perfil),
+                )
+                totais = cur.fetchone() or {"km_total": 0.0, "total_viagens": 0, "media_km_viagem": 0.0}
+                cur.execute(
+                    """
+                    SELECT
+                        perfil_frota,
+                        COUNT(*) AS qtd_viagens,
+                        COALESCE(ROUND(SUM(km_rodado)::numeric, 1), 0) AS km_total,
+                        COALESCE(ROUND(AVG(km_rodado)::numeric, 1), 0) AS media_km
+                    FROM wikidados.viagens_operacionais
+                    WHERE started_at BETWEEN %s AND %s
+                      AND (%s = '' OR perfil_frota = %s)
+                    GROUP BY perfil_frota
+                    ORDER BY km_total DESC
+                    """,
+                    (start_val, end_val, perfil, perfil),
+                )
+                por_tipo = cur.fetchall()
+                cur.execute(
+                    """
+                    SELECT
+                        ativo_wikidados_id,
+                        placa,
+                        perfil_frota,
+                        COUNT(*) AS qtd_viagens,
+                        COALESCE(ROUND(SUM(km_rodado)::numeric, 1), 0) AS km_total,
+                        COALESCE(ROUND(AVG(km_rodado)::numeric, 1), 0) AS media_km
+                    FROM wikidados.viagens_operacionais
+                    WHERE started_at BETWEEN %s AND %s
+                      AND (%s = '' OR perfil_frota = %s)
+                    GROUP BY ativo_wikidados_id, placa, perfil_frota
+                    ORDER BY km_total DESC
+                    """,
+                    (start_val, end_val, perfil, perfil),
+                )
+                por_caminhao = cur.fetchall()
+        return {
+            "totais": {
+                "km_total": float(totais["km_total"] or 0.0),
+                "total_viagens": int(totais["total_viagens"] or 0),
+                "media_km_viagem": float(totais["media_km_viagem"] or 0.0),
+            },
+            "por_tipo": [
+                {
+                    "perfil_frota": r["perfil_frota"],
+                    "qtd_viagens": int(r["qtd_viagens"]),
+                    "km_total": float(r["km_total"] or 0.0),
+                    "media_km": float(r["media_km"] or 0.0),
+                }
+                for r in por_tipo
+            ],
+            "por_caminhao": [
+                {
+                    "ativo_wikidados_id": r["ativo_wikidados_id"],
+                    "placa": r["placa"],
+                    "perfil_frota": r["perfil_frota"],
+                    "qtd_viagens": int(r["qtd_viagens"]),
+                    "km_total": float(r["km_total"] or 0.0),
+                    "media_km": float(r["media_km"] or 0.0),
+                }
+                for r in por_caminhao
+            ],
         }
 
     def prune_old_records(self) -> dict[str, int]:

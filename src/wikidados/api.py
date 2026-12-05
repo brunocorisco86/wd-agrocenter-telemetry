@@ -44,6 +44,8 @@ class VoucherRepoProtocol(Protocol):
         self, *, voucher_token: str, produtor_ref: str | None = None, nucleo: int | None = None, aviarios: list[str] | None = None
     ) -> dict[str, Any] | None: ...
     def list_vouchers(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    def delete_voucher(self, voucher_token: str) -> bool: ...
+    def clear_all_vouchers(self) -> int: ...
     def list_ativos(self) -> list[dict[str, Any]]: ...
     def list_cercas(self, categoria: str | None = None) -> list[dict[str, Any]]: ...
     def get_user_by_username(self, username: str) -> dict[str, Any] | None: ...
@@ -82,6 +84,12 @@ class VoucherRepoProtocol(Protocol):
         end_dt: datetime | None = None,
         perfil_frota: str = "",
         metric: str = "speed",
+    ) -> dict[str, Any]: ...
+    def get_rodagem_summary(
+        self,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        perfil_frota: str = "",
     ) -> dict[str, Any]: ...
     def get_setting(self, key: str, default: str = "") -> str: ...
     def set_setting(self, key: str, value: str) -> None: ...
@@ -775,6 +783,18 @@ def create_app(
             return (now - timedelta(days=30), now)
         return (now - timedelta(hours=24), now)
 
+    @app.get("/api/v1/rodagem")
+    def get_rodagem(
+        request: Request,
+        preset: str = "7d",
+        start: str = "",
+        end: str = "",
+        perfil_frota: str = "",
+    ) -> dict[str, Any]:
+        _require_role(request, "user")
+        start_dt, end_dt = _resolve_kpi_window(preset, start, end)
+        return db_repo.get_rodagem_summary(start_dt=start_dt, end_dt=end_dt, perfil_frota=perfil_frota)
+
     @app.get("/api/v1/kpis")
     def get_kpis(
         request: Request,
@@ -915,6 +935,18 @@ def create_app(
     def list_vouchers(request: Request) -> list[dict[str, Any]]:
         _require_role(request, "user")
         return db_repo.list_vouchers()
+
+    @app.delete("/api/v1/vouchers/{voucher_token}")
+    def delete_voucher(voucher_token: str, request: Request) -> dict[str, str]:
+        _require_role(request, "supervisor")
+        if not db_repo.delete_voucher(voucher_token):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Voucher não encontrado")
+        return {"status": "deleted"}
+
+    @app.delete("/api/v1/vouchers")
+    def clear_vouchers(request: Request) -> dict[str, int]:
+        _require_role(request, "supervisor")
+        return {"deleted": db_repo.clear_all_vouchers()}
 
     @app.post("/api/v1/sync")
     def sync_catalogs(request: Request) -> dict[str, int]:

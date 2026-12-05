@@ -304,6 +304,7 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         <button class="seg-btn active" onclick="switchDashSeg('queue', this)">Fila Fábrica</button>
         <button class="seg-btn" onclick="switchDashSeg('deliveries', this)">Entregas Ração</button>
         <button class="seg-btn" onclick="switchDashSeg('trips', this)">Viagens</button>
+        <button class="seg-btn" onclick="switchDashSeg('rodagem', this)">Rodagem / Km</button>
         <button class="seg-btn" onclick="switchDashSeg('pois', this)">POIs</button>
         <button class="seg-btn" onclick="switchDashSeg('audit', this)">Auditoria</button>
       </div>
@@ -380,6 +381,43 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
         </h2>
         <div id="list-pois"></div>
       </div>
+      <div id="dash-seg-rodagem" class="card" style="display:none;">
+        <h2>
+          <span>Rodagem &amp; Quilometragem por Frota / Caminhão</span>
+          <span style="display:flex; gap:6px; flex-wrap:wrap;">
+            <select id="rodagem-preset" onchange="loadRodagem()" style="min-height:34px; padding:4px 8px; width:auto;">
+              <option value="today">Hoje</option>
+              <option value="24h">24h</option>
+              <option value="7d" selected>7 dias</option>
+              <option value="30d">30 dias</option>
+            </select>
+            <select id="rodagem-perfil" onchange="loadRodagem()" style="min-height:34px; padding:4px 8px; width:auto;">
+              <option value="">Todas as frotas</option>
+              <option value="racao_frango">Ração Frango</option>
+              <option value="racao_peixe">Ração Peixe</option>
+              <option value="aves_vivas">Aves Vivas</option>
+              <option value="peixe_vivo">Peixe Vivo</option>
+              <option value="suinos">Suínos</option>
+              <option value="abatedouro">Abatedouro</option>
+            </select>
+          </span>
+        </h2>
+        <div class="grid grid-3" style="margin-bottom:12px;">
+          <div class="card kpi"><h2>Km Total</h2><div class="kpi-val" id="rod-km-total">--</div><div class="kpi-sub">viagens válidas</div></div>
+          <div class="card kpi"><h2>Total de Viagens</h2><div class="kpi-val" id="rod-viagens-total">--</div><div class="kpi-sub">no período</div></div>
+          <div class="card kpi"><h2>Média Km / Viagem</h2><div class="kpi-val" id="rod-media-km">--</div><div class="kpi-sub">km por viagem</div></div>
+        </div>
+        <div class="grid grid-2">
+          <div>
+            <h3 style="margin:0 0 8px; font-size:.95rem; color:#0047AB;">Quilometragem por Tipo de Caminhão</h3>
+            <div class="table-wrap"><table><thead><tr><th>Tipo de Frota</th><th>Viagens</th><th>Km Total</th><th>Média/Viagem</th></tr></thead><tbody id="rod-tipo-body"></tbody></table></div>
+          </div>
+          <div>
+            <h3 style="margin:0 0 8px; font-size:.95rem; color:#0047AB;">Rodagem por Caminhão (clique p/ rota)</h3>
+            <div class="table-wrap" style="max-height:340px; overflow:auto;"><table><thead><tr><th>Placa</th><th>Tipo</th><th>Viagens</th><th>Km Total</th><th>Média</th></tr></thead><tbody id="rod-truck-body"></tbody></table></div>
+          </div>
+        </div>
+      </div>
       <div id="dash-seg-audit" class="card" style="display:none;">
         <h2>
           <span>Auditoria de Visitas (Entrada em Geocercas)</span>
@@ -450,11 +488,10 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           </div>
         </div>
       </div>
-      <div class="grid grid-4">
-        <div class="card kpi" style="cursor:pointer; border-color:#0047AB;" onclick="selectKpiMetric('speed', this)"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (clique p/ mapa)</div></div>
-        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('brake', this)"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas</div></div>
-        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('security', this)"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Celular / Vel. / Lenta</div></div>
-        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('km', this)"><h2>Km Rodado</h2><div class="kpi-val" id="kpi-km">--</div><div class="kpi-sub">Total consolidado</div></div>
+      <div class="grid grid-3">
+        <div class="card kpi" style="cursor:pointer; border-color:#0047AB;" onclick="selectKpiMetric('speed', this)"><h2>Velocidade Média</h2><div class="kpi-val" id="kpi-speed">--</div><div class="kpi-sub">km/h (heatmap maiores velocidades)</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('brake', this)"><h2>Frenagem Brusca</h2><div class="kpi-val" id="kpi-brake">--</div><div class="kpi-sub">Aves Vivas (pontos exatos)</div></div>
+        <div class="card kpi" style="cursor:pointer;" onclick="selectKpiMetric('security', this)"><h2>Eventos Segurança</h2><div class="kpi-val" id="kpi-sec">--</div><div class="kpi-sub">Heatmap de ocorrências</div></div>
       </div>
       <div class="card" style="margin-top:12px;">
         <h2>
@@ -515,8 +552,11 @@ _PORTAL_TEMPLATE = """<!DOCTYPE html>
           </form>
         </div>
         <div class="card">
-          <h2>Viagens &amp; Vouchers (TTL 24h)</h2>
-          <div class="table-wrap"><table><thead><tr><th>Placa / UID</th><th>Origem &rarr; Destino</th><th>Status</th><th>Vínculo / PWA</th></tr></thead><tbody id="vouchers-body"></tbody></table></div>
+          <h2>
+            <span>Viagens &amp; Vouchers (TTL 24h)</span>
+            <button id="btn-clear-vouchers" class="btn btn-sm" style="background:#FEE2E2; color:#991B1B; display:none;" type="button" onclick="clearAllVouchers()">Limpar Todos</button>
+          </h2>
+          <div class="table-wrap"><table><thead><tr><th>Placa / UID</th><th>Origem &rarr; Destino</th><th>Status</th><th>Ações / PWA</th></tr></thead><tbody id="vouchers-body"></tbody></table></div>
         </div>
       </div>
     </section>
@@ -625,10 +665,11 @@ function toggleFocusPanel() {
 function switchDashSeg(seg, btnEl) {
   document.querySelectorAll("#tab-dashboards .seg-btn").forEach(b => b.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
-  ["queue", "deliveries", "trips", "pois", "audit"].forEach(s => {
+  ["queue", "deliveries", "trips", "rodagem", "pois", "audit"].forEach(s => {
     document.getElementById(`dash-seg-${s}`).style.display = s === seg ? "block" : "none";
   });
   if (seg === "audit") loadAuditVisits();
+  if (seg === "rodagem") loadRodagem();
   if (seg === "queue" && queueMap) setTimeout(() => { queueMap.invalidateSize(); renderQueueSections(); }, 120);
 }
 
@@ -1088,8 +1129,12 @@ function selectKpiMetric(metric, cardEl) {
   activeKpiMetric = metric;
   document.querySelectorAll("#tab-kpis .kpi").forEach(c => c.style.borderColor = "#E2E8F0");
   if (cardEl) cardEl.style.borderColor = "#0047AB";
-  const titles = { speed: "Velocidade Média", brake: "Frenagem Brusca (Aves Vivas)", security: "Eventos de Segurança", km: "Km Rodado / Atividade" };
+  const titles = { speed: "Velocidade Média (Maiores Velocidades)", brake: "Frenagem Brusca (Aves Vivas)", security: "Eventos de Segurança" };
   document.getElementById("kpi-heat-title").textContent = titles[metric] || metric.replace("cat:", "Evento: ");
+  const autoMode = (metric === "speed" || metric === "security") ? "heat" : "points";
+  kpiMapMode = autoMode;
+  document.getElementById("btn-kpi-mode-heat").classList.toggle("active", autoMode === "heat");
+  document.getElementById("btn-kpi-mode-pts").classList.toggle("active", autoMode === "points");
   loadKpis();
 }
 
@@ -1113,15 +1158,38 @@ function renderKpiMapLayer() {
   if (kpiPointsLayer) kpiPointsLayer.clearLayers();
   const pts = lastKpiData.map_points || [];
   if (!pts.length) return;
+  const latLngs = pts.map(p => [p.lat, p.lng]);
   if (kpiMapMode === "heat" && typeof L.heatLayer === "function") {
-    kpiHeatLayer = L.heatLayer(pts.map(p => [p.lat, p.lng, p.weight || 0.8]), { radius: 22, blur: 16, maxZoom: 14 }).addTo(kpiMap);
+    kpiHeatLayer = L.heatLayer(pts.map(p => [p.lat, p.lng, p.weight || 0.8]), { radius: 18, blur: 14, max: 1.0, maxZoom: 14 }).addTo(kpiMap);
   } else {
     pts.forEach(p => {
-      L.circleMarker([p.lat, p.lng], { radius: 6, color: "#FFF", weight: 1.5, fillColor: "#D4A017", fillOpacity: 0.9 })
-        .bindPopup(`<b>${esc(p.placa || "-")}</b><br>${esc(p.label)}<br>${Math.round(p.velocidade || 0)} km/h`)
+      const dt = p.occurred_at ? new Date(p.occurred_at).toLocaleString("pt-BR") : "";
+      L.circleMarker([p.lat, p.lng], { radius: 7, color: "#FFF", weight: 2, fillColor: "#D4A017", fillOpacity: 0.95 })
+        .bindPopup(`<b>${esc(p.placa || "-")}</b><br>${esc(p.label)}<br>${Math.round(p.velocidade || 0)} km/h${dt ? "<br><small>" + esc(dt) + "</small>" : ""}`)
         .addTo(kpiPointsLayer);
     });
   }
+  if (latLngs.length === 1) {
+    kpiMap.setView(latLngs[0], 14);
+  } else {
+    kpiMap.fitBounds(L.latLngBounds(latLngs), { padding: [30, 30], maxZoom: 14 });
+  }
+}
+
+async function loadRodagem() {
+  const preset = document.getElementById("rodagem-preset").value;
+  const perfil = document.getElementById("rodagem-perfil").value;
+  const r = await api(`/api/v1/rodagem?preset=${encodeURIComponent(preset)}&perfil_frota=${encodeURIComponent(perfil)}`).catch(() => ({}));
+  const tot = r.totais || {};
+  document.getElementById("rod-km-total").textContent = `${tot.km_total ?? 0} km`;
+  document.getElementById("rod-viagens-total").textContent = tot.total_viagens ?? 0;
+  document.getElementById("rod-media-km").textContent = `${tot.media_km_viagem ?? 0} km`;
+  document.getElementById("rod-tipo-body").innerHTML = (r.por_tipo || []).map(t =>
+    `<tr><td><b>${esc(t.perfil_frota)}</b></td><td>${esc(t.qtd_viagens)}</td><td><b>${esc(t.km_total)} km</b></td><td>${esc(t.media_km)} km</td></tr>`
+  ).join("") || "<tr><td colspan='4'><small>Sem viagens válidas no período</small></td></tr>";
+  document.getElementById("rod-truck-body").innerHTML = (r.por_caminhao || []).map(c =>
+    `<tr style="cursor:pointer;" onclick="openVehicleRoute('${esc(c.ativo_wikidados_id)}','${esc(c.placa)}')"><td><b>${esc(c.placa)}</b></td><td><span class="badge">${esc(c.perfil_frota)}</span></td><td>${esc(c.qtd_viagens)}</td><td><b>${esc(c.km_total)} km</b></td><td>${esc(c.media_km)} km</td></tr>`
+  ).join("") || "<tr><td colspan='5'><small>Sem viagens válidas no período</small></td></tr>";
 }
 
 async function loadKpis() {
@@ -1130,11 +1198,10 @@ async function loadKpis() {
   document.getElementById("kpi-speed").textContent = k.velocidade_media_kmh ?? "--";
   document.getElementById("kpi-brake").textContent = k.frenagem_brusca_aves_24h ?? "--";
   document.getElementById("kpi-sec").textContent = k.eventos_seguranca_24h ?? "--";
-  document.getElementById("kpi-km").textContent = k.km_rodado_7d ?? "--";
   const cats = Object.entries(k.eventos_por_categoria_24h || {});
   document.getElementById("kpi-events-detail").innerHTML = cats.map(([c, q]) => {
     const activeBorder = activeKpiMetric === `cat:${c}` ? "border-color:#0047AB;" : "";
-    return `<div class="card kpi" style="cursor:pointer; ${activeBorder}" onclick="selectKpiMetric('cat:${esc(c)}', this); document.getElementById('kpi-map').scrollIntoView({behavior:'smooth'});"><h2>${esc(c)}</h2><div class="kpi-val">${esc(q)}</div><div class="kpi-sub">ver no mapa</div></div>`;
+    return `<div class="card kpi" style="cursor:pointer; ${activeBorder}" onclick="selectKpiMetric('cat:${esc(c)}', this); document.getElementById('kpi-map').scrollIntoView({behavior:'smooth'});"><h2>${esc(c)}</h2><div class="kpi-val">${esc(q)}</div><div class="kpi-sub">ver ocorrências no mapa</div></div>`;
   }).join("") || "<small>Sem eventos no período</small>";
   renderKpiMapLayer();
 }
@@ -1155,16 +1222,31 @@ async function linkVoucherPrompt(token) {
   loadVouchers();
 }
 
+async function deleteVoucher(token) {
+  if (!confirm("Apagar este voucher?")) return;
+  await api(`/api/v1/vouchers/${encodeURIComponent(token)}`, { method: "DELETE" });
+  loadVouchers();
+}
+
+async function clearAllVouchers() {
+  if (!confirm("Apagar TODOS os vouchers cadastrados?")) return;
+  await api("/api/v1/vouchers", { method: "DELETE" });
+  loadVouchers();
+}
+
 async function loadVouchers() {
   const rows = await api("/api/v1/vouchers").catch(() => []);
   const isSup = CURRENT_USER.role !== "user";
+  const clearBtn = document.getElementById("btn-clear-vouchers");
+  if (clearBtn) clearBtn.style.display = isSup ? "inline-flex" : "none";
   document.getElementById("vouchers-body").innerHTML = rows.map(v => {
     const uidShort = String(v.voucher_uid || "").slice(0, 8);
     const avs = Array.isArray(v.aviarios) && v.aviarios.length ? ` • Av: ${v.aviarios.join(", ")}` : "";
     const dests = Array.isArray(v.destinatarios) && v.destinatarios.length ? v.destinatarios.map(d => d.responsavel || ("N" + d.nucleo)).join(", ") : (v.responsavel || v.produtor_ref || "");
     const extraDest = (dests ? `<br><small style="color:#0047AB">${esc(dests)}${esc(avs)}</small>` : "") + (v.extensionista ? `<br><small style="color:#475569">Ext: ${esc(v.extensionista)}</small>` : "");
     const linkBtn = isSup ? `<button class="btn btn-cyan btn-sm" onclick="linkVoucherPrompt('${esc(v.voucher_token)}')">Vincular</button>` : "";
-    return `<tr><td><b>${esc(v.ativo_placa || "-")}</b><br><small style="color:#475569">${esc(uidShort)} ${v.auto_criado ? "• AUTO" : ""}</small></td><td>${esc(v.origem_nome)} &rarr; ${esc(v.destino_nome)}${extraDest}</td><td><span class="badge">${esc(v.status)}</span></td><td style="display:flex;gap:6px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="${BASE}/r/${esc(v.voucher_token)}" target="_blank">PWA</a>${linkBtn}</td></tr>`;
+    const delBtn = isSup ? `<button class="btn btn-sm" style="background:#FEE2E2;color:#991B1B;" onclick="deleteVoucher('${esc(v.voucher_token)}')">Apagar</button>` : "";
+    return `<tr><td><b>${esc(v.ativo_placa || "-")}</b><br><small style="color:#475569">${esc(uidShort)} ${v.auto_criado ? "• AUTO" : ""}</small></td><td>${esc(v.origem_nome)} &rarr; ${esc(v.destino_nome)}${extraDest}</td><td><span class="badge">${esc(v.status)}</span></td><td style="display:flex;gap:6px;flex-wrap:wrap;"><a class="btn btn-gold btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;" href="${BASE}/r/${esc(v.voucher_token)}" target="_blank">PWA</a>${linkBtn}${delBtn}</td></tr>`;
   }).join("");
   if (CURRENT_USER.role !== "user") {
     const data = await api("/api/v1/catalogs").catch(() => ({ ativos: [], cercas: [] }));

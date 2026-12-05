@@ -135,6 +135,21 @@ class FakeVoucherRepo:
             "status": v["status"],
         }
 
+    def delete_voucher(self, voucher_token: str) -> bool:
+        return self.vouchers.pop(voucher_token, None) is not None
+
+    def clear_all_vouchers(self) -> int:
+        n = len(self.vouchers)
+        self.vouchers.clear()
+        return n
+
+    def get_rodagem_summary(self, **_: Any) -> dict[str, Any]:
+        return {
+            "totais": {"km_total": 22.5, "total_viagens": 1, "media_km_viagem": 22.5},
+            "por_tipo": [{"perfil_frota": "racao_frango", "qtd_viagens": 1, "km_total": 22.5, "media_km": 22.5}],
+            "por_caminhao": [{"ativo_wikidados_id": "ativo-1", "placa": "ABC1D23", "perfil_frota": "racao_frango", "qtd_viagens": 1, "km_total": 22.5, "media_km": 22.5}],
+        }
+
     def record_webhook_position(self, **kwargs: Any) -> bool:
         token = kwargs["voucher_token"]
         if token not in self.vouchers:
@@ -399,3 +414,7 @@ def test_rbac_three_levels_and_full_voucher_pwa_flow() -> None:
     assert client.post("/api/v1/mdm/granjas/import", json={"csv_text": "nucleo;nome;municipio\n101;Granja 101;Palotina\n999;Granja Pendente;Toledo"}).json()["importados"] == 2
     mdm_rows = client.get("/api/v1/mdm/granjas").json()
     assert len(mdm_rows) == 2 and mdm_rows[0]["status_cadastro"] == "pendente"
+
+    assert client.get("/api/v1/rodagem?preset=7d").json()["totais"]["km_total"] == 22.5
+    assert client.delete(f"/api/v1/vouchers/{token}").json()["status"] == "deleted"
+    assert client.delete("/api/v1/vouchers").json()["deleted"] == 0
