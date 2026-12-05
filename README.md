@@ -43,6 +43,8 @@ Executa apenas 3 requisições `GET` leves (`/ativo/resumo`, `/cerca/lista`, `/e
 | [docs/reports/2026-12-05-rotas-api-gerencia-eli5.html](docs/reports/2026-12-05-rotas-api-gerencia-eli5.html) | Relatório visual ELI5 das rotas de API para a gerência |
 | [docs/notebooklm/01-arquitetura-e-rotas-api-notebooklm.md](docs/notebooklm/01-arquitetura-e-rotas-api-notebooklm.md) | Documento-fonte consolidado para gerar infográficos no NotebookLM |
 | [docs/notebooklm/02-prompts-infograficos-notebooklm.md](docs/notebooklm/02-prompts-infograficos-notebooklm.md) | Prompts prontos para geração de infográficos no NotebookLM |
+| [docs/notebooklm/03-demonstracao-limitacoes-voucher-wikidados-reuniao.md](docs/notebooklm/03-demonstracao-limitacoes-voucher-wikidados-reuniao.md) | Evidências para reunião: ausência de rota de voucher na WikiDados e inviabilidade mobile |
+| [docs/notebooklm/04-roteiro-e-prompts-reuniao-segunda.md](docs/notebooklm/04-roteiro-e-prompts-reuniao-segunda.md) | Prompts e roteiro para slides/infográficos da reunião de segunda-feira |
 | [docs/adr/0001-arquitetura-voucher-via-entrega-sequenciada-webhook.md](docs/adr/0001-arquitetura-voucher-via-entrega-sequenciada-webhook.md) | ADR-001: Voucher via Entrega Sequenciada + Webhook |
 | [docs/adr/0002-stack-ponytail-e-restricoes-vps-hostinger.md](docs/adr/0002-stack-ponytail-e-restricoes-vps-hostinger.md) | ADR-002: Stack Ponytail e restrições da VPS Hostinger |
 | [docs/superpowers/specs/2026-12-04-wikidados-voucher-design.md](docs/superpowers/specs/2026-12-04-wikidados-voucher-design.md) | Design Spec (Superpowers) |
