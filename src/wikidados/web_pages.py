@@ -957,8 +957,10 @@ function renderQueueSections() {
   document.getElementById("list-queue-open").innerHTML = openFiltered.length
     ? openFiltered.map((q, idx) => {
         const mins = Number(q.tempo_atual_min || 0);
+        const isAlarm = mins > 300;
         const dt = `Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}`;
-        return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><span class="badge" style="margin-right:6px;">#${idx + 1}</span><b>${esc(q.placa)}</b><br><small style="color:#475569">${dt}</small></div><span class="badge ${mins >= 60 ? "badge-warn" : ""}">${esc(mins)} min</span></div>`;
+        const badgeStyle = isAlarm ? 'style="background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;"' : "";
+        return `<div class="list-item" style="cursor:pointer;" onclick="openVehicleRoute('${esc(q.ativo_wikidados_id)}','${esc(q.placa)}')"><div><span class="badge" style="margin-right:6px;">#${idx + 1}</span>${isAlarm ? "🚨 " : ""}<b>${esc(q.placa)}</b><br><small style="color:${isAlarm ? "#991B1B" : "#475569"}">${dt}${isAlarm ? " • Alerta (&gt;300m)" : ""}</small></div><span class="badge ${!isAlarm && mins >= 60 ? "badge-warn" : ""}" ${badgeStyle}>${esc(mins)} min</span></div>`;
       }).join("")
     : "<small>Nenhum veículo na fila desta unidade</small>";
 
@@ -993,14 +995,16 @@ function renderQueueSections() {
   openFiltered.forEach((q, idx) => {
     if (q.lat == null || q.lng == null) return;
     truckPts.push([q.lat, q.lng]);
+    const isAlarm = Number(q.tempo_atual_min || 0) > 300;
+    const pinBg = isAlarm ? "#DC2626" : "#0047AB";
     const icon = L.divIcon({
       className: "",
-      html: `<div style="width:20px;height:20px;border-radius:50%;background:#0047AB;color:#fff;border:1.5px solid #fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35);">${idx + 1}</div>`,
+      html: `<div style="width:20px;height:20px;border-radius:50%;background:${pinBg};color:#fff;border:1.5px solid #fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35);">${idx + 1}</div>`,
       iconSize: [20, 20],
       iconAnchor: [10, 10],
     });
     L.marker([q.lat, q.lng], { icon })
-      .bindPopup(`<b>#${idx + 1} • ${esc(q.placa)}</b><br>Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}<br>Espera: ${esc(q.tempo_atual_min)} min`)
+      .bindPopup(`<b>${isAlarm ? "🚨 " : ""}#${idx + 1} • ${esc(q.placa)}</b><br>Entrada: ${new Date(q.entered_at).toLocaleTimeString("pt-BR")}<br>Espera: ${esc(q.tempo_atual_min)} min`)
       .addTo(queueLayer);
   });
   if (!fitted && truckPts.length) {
