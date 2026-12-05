@@ -677,8 +677,6 @@ class PostgresVoucherRepository:
         ]
         with self._connect() as conn:
             with conn.cursor() as cur:
-                nucleos = [int(g["nucleo"]) for g in granjas]
-                cur.execute("DELETE FROM wikidados.mdm_granjas WHERE NOT (nucleo = ANY(%s))", (nucleos,))
                 cur.executemany(sql, params)
             conn.commit()
         return len(params)
@@ -1128,8 +1126,6 @@ class PostgresVoucherRepository:
         ]
         with self._connect() as conn:
             with conn.cursor() as cur:
-                nucleos = [int(g["nucleo"]) for g in granjas]
-                cur.execute("DELETE FROM wikidados.mdm_granjas WHERE NOT (nucleo = ANY(%s))", (nucleos,))
                 cur.executemany(sql, params)
             conn.commit()
         return len(params)
