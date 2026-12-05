@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C.Vale • Guia Visual ELI5 das Rotas de API</title>
+<style>
+  :root {
+    --cobalt: #0047AB; --cyan: #00A8E8; --gold: #D4A017;
+    --bg: #F8FAFC; --card: #FFFFFF; --text: #0F172A; --muted: #475569; --border: #E2E8F0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  .hero { background: linear-gradient(135deg, #0047AB 0%, #002F73 100%); color: #FFF; padding: 36px 20px; text-align: center; border-bottom: 5px solid var(--gold); }
+  .hero h1 { font-size: clamp(1.6rem, 3.5vw, 2.3rem); margin-bottom: 8px; }
+  .hero p { max-width: 720px; margin: 0 auto; color: #E0F2FE; font-size: 1.05rem; }
+  .wrap { max-width: 1080px; margin: 24px auto; padding: 0 16px 48px; display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; box-shadow: 0 2px 8px rgba(15,23,42,.05); }
+  .card h2 { color: var(--cobalt); font-size: 1.25rem; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .lead { font-size: 1rem; color: var(--muted); margin-bottom: 14px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .pill-box { background: #F8FAFC; border: 1px solid var(--border); border-left: 5px solid var(--gold); border-radius: 12px; padding: 14px; }
+  .pill-box h3 { font-size: 1rem; color: var(--cobalt); margin-bottom: 6px; }
+  .pill-box p { font-size: .9rem; color: var(--muted); }
+  .tag { display: inline-block; background: #E0F2FE; color: var(--cobalt); font-weight: 700; font-size: .76rem; padding: 2px 8px; border-radius: 999px; margin-top: 8px; }
+  .svg-box { width: 100%; background: #F0F7FF; border-radius: 12px; padding: 12px; border: 1px solid #BFDBFE; margin: 10px 0 14px; }
+  svg { width: 100%; height: auto; display: block; }
+  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; text-align: center; }
+  .kpi { background: #0047AB; color: #FFF; border-radius: 12px; padding: 16px; border-bottom: 4px solid var(--gold); }
+  .kpi strong { display: block; font-size: 1.7rem; color: #FFF; }
+  .kpi span { font-size: .82rem; color: #E0F2FE; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 12px; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <h1>Como a Plataforma Conversa com a WikiDados</h1>
+  <p>Explicação visual (sem termos técnicos pesados) de como nossas rotas de API conectam caminhões, balanças, fábricas, abatedouros e produtores rurais com segurança e baixo custo.</p>
+</header>
+
+<main class="wrap">
+
+  <section class="card">
+    <h2>1. A Grande Ideia: A Portaria Inteligente</h2>
+    <p class="lead">Imagine uma <b>API</b> como a <b>portaria da cooperativa</b>: ninguém entra direto no galpão de dados. Todo pedido passa por um guichê específico, mostra o crachá certo e leva só o que precisa.</p>
+    <div class="svg-box">
+      <svg viewBox="0 0 860 210" xmlns="http://www.w3.org/2000/svg">
+        <rect x="20" y="40" width="210" height="125" rx="14" fill="#FFFFFF" stroke="#0047AB" stroke-width="2.5"/>
+        <text x="125" y="78" text-anchor="middle" font-size="16" font-weight="700" fill="#0047AB">Rastreadores &amp; WikiDados</text>
+        <text x="125" y="104" text-anchor="middle" font-size="13" fill="#475569">GPS dos caminhões</text>
+        <text x="125" y="124" text-anchor="middle" font-size="13" fill="#475569">Eventos + Geocercas</text>
+
+        <rect x="315" y="25" width="230" height="155" rx="16" fill="#0047AB"/>
+        <text x="430" y="65" text-anchor="middle" font-size="17" font-weight="800" fill="#FFFFFF">Nossa Plataforma</text>
+        <text x="430" y="92" text-anchor="middle" font-size="13" fill="#E0F2FE">Portaria RBAC (3 níveis)</text>
+        <text x="430" y="114" text-anchor="middle" font-size="13" fill="#E0F2FE">Regras Balança + Sinuosidade</text>
+        <text x="430" y="136" text-anchor="middle" font-size="13" fill="#E0F2FE">MER MTech + PostgreSQL</text>
+        <rect x="360" y="148" width="140" height="22" rx="11" fill="#D4A017"/>
+        <text x="430" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">~43 MB RAM na VPS</text>
+
+        <rect x="630" y="40" width="210" height="125" rx="14" fill="#FFFFFF" stroke="#00A8E8" stroke-width="2.5"/>
+        <text x="735" y="78" text-anchor="middle" font-size="16" font-weight="700" fill="#0047AB">Agrocenter &amp; Produtor</text>
+        <text x="735" y="104" text-anchor="middle" font-size="13" fill="#475569">Painel Web + KPIs + Mapas</text>
+        <text x="735" y="124" text-anchor="middle" font-size="13" fill="#475569">Link PWA + KMZ + Excel</text>
+
+        <line x1="230" y1="82" x2="315" y2="82" stroke="#00A8E8" stroke-width="4" stroke-linecap="round"/>
+        <polygon points="315,82 303,75 303,89" fill="#00A8E8"/>
+        <text x="272" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#0047AB">Push + 5m</text>
+
+        <line x1="315" y1="125" x2="230" y2="125" stroke="#D4A017" stroke-width="3" stroke-dasharray="6 4"/>
+        <polygon points="230,125 242,118 242,132" fill="#D4A017"/>
+        <text x="272" y="144" text-anchor="middle" font-size="11" font-weight="700" fill="#B8860B">Voucher/Cerca</text>
+
+        <line x1="545" y1="102" x2="630" y2="102" stroke="#0047AB" stroke-width="4" stroke-linecap="round"/>
+        <polygon points="630,102 618,95 618,109" fill="#0047AB"/>
+        <text x="588" y="92" text-anchor="middle" font-size="11" font-weight="700" fill="#0047AB">Tempo Real</text>
+      </svg>
+    </div>
+    <div class="kpi-row">
+      <div class="kpi"><strong>Push + 5 min</strong><span>Sem sobrecarga na API</span></div>
+      <div class="kpi"><strong>3 Níveis</strong><span>user • supervisor • admin</span></div>
+      <div class="kpi"><strong>100% LGPD</strong><span>Dados sensíveis protegidos</span></div>
+      <div class="kpi"><strong>&le; 128 MB</strong><span>Consumo ultra enxuto</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Os 4 Grupos de Guichês (Rotas da Nossa API)</h2>
+    <p class="lead">Cada funcionalidade do portal usa um conjunto enxuto de rotas organizadas por responsabilidade:</p>
+    <div class="grid">
+      <div class="pill-box">
+        <h3>A. Portaria &amp; Regras</h3>
+        <p>Login seguro com cookie protegido, criação de usuários e regras dinâmicas (distância mínima de viagem e fábrica padrão da fila).</p>
+        <span class="tag">/api/v1/auth/* • /users • /admin/settings</span>
+      </div>
+      <div class="pill-box">
+        <h3>B. Operação ao Vivo</h3>
+        <p>Mapa da frota a cada 5 min, fila única do pátio com pin numerado (1, 2, 3...) e alarme de espera acima de 300 min.</p>
+        <span class="tag">/fleet/positions • /factory-queue</span>
+      </div>
+      <div class="pill-box">
+        <h3>C. Vouchers Multi-Aviários</h3>
+        <p>Emite e vincula entregas com 1 ou mais aviários, resolve núcleo/destinatário/extensionista e entrega o link PWA ao produtor.</p>
+        <span class="tag">/vouchers • /webhooks/wikidados • /r/{token}</span>
+      </div>
+      <div class="pill-box">
+        <h3>D. Inteligência, MDM &amp; Exportações</h3>
+        <p>Viagens Balança-a-Balança (sinuosidade), entregas de ração, rodagem por caminhão, POIs (>3 min), KPIs, auditoria MDM e + Cerca 200m.</p>
+        <span class="tag">/trips • /feed-deliveries • /rodagem • /kpis • /mdm</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Da Planilha MTech até a Decisão da Gerência</h2>
+    <p class="lead">O sistema cruza automaticamente as planilhas do MTech com as geocercas da WikiDados e gera três formatos prontos para auditoria:</p>
+    <div class="grid">
+      <div class="pill-box">
+        <h3>Planilha (.xlsx)</h3>
+        <p>Relatórios filtrados de viagens, entregas de ração, POIs, auditoria de visitas e KPIs prontos para Excel.</p>
+      </div>
+      <div class="pill-box">
+        <h3>Google Earth (.kmz)</h3>
+        <p>Rota desenhada com pontos numerados (1, 2, 3...), exibindo responsável e extensionista no label ao passar por granjas.</p>
+      </div>
+      <div class="pill-box">
+        <h3>Mapa Visual (.png)</h3>
+        <p>Captura instantânea do trajeto da viagem ou entrega com UID único para anexar em chamados e auditorias.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>C.Vale • Telemetria &amp; Rastreio Agrocenter — Documento Executivo ELI5 (Dez/2026)</footer>
+</main>
+
+</body>
+</html>
