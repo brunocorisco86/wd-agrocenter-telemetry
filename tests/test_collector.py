@@ -250,3 +250,38 @@ def test_classify_telemetry_and_exception() -> None:
         now_utc=datetime(2026, 12, 4, 21, 10, tzinfo=timezone.utc),
     )
     assert exc2 == "pernoite_casa"
+
+
+def test_round_trip_same_balanca_closes_and_internal_exit_does_not_open() -> None:
+    repo = FakeCollectorRepo()
+    repo.cercas.append(
+        {
+            "wikidados_id": "c-exp",
+            "nome": "EXPEDICAO FABRICA 1",
+            "categoria": "FABRICAS DE RAÇÃO",
+            "geo_tipo": "circle",
+            "lat_centro": -24.305,
+            "lng_centro": -53.80,
+            "raio_metros": 150.0,
+        }
+    )
+    proc = TelemetryProcessor(repo, min_delivery_minutes=10.0)
+    t0 = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+    # 1. Entra na Balança 1 e vai para Expedição (área interna) -> NÃO abre viagem
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.30, "longitude": -53.80, "velocidade": 5}}], now_utc=t0)
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.305, "longitude": -53.80, "velocidade": 5}}], now_utc=t0 + timedelta(minutes=5))
+    assert "a1" not in repo.open_trips
+
+    # 2. Passa na Balança 1 e sai para a estrada -> abre viagem
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.30, "longitude": -53.80, "velocidade": 5}}], now_utc=t0 + timedelta(minutes=10))
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.35, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=15))
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.37, "longitude": -53.80, "velocidade": 40}}], now_utc=t0 + timedelta(minutes=20))
+    assert "a1" in repo.open_trips
+
+    # 3. Retorna para a MESMA Balança 1 -> fecha viagem fabrica_fabrica
+    proc.process_positions([{"ativoId": "a1", "ativoPlaca": "ABC1D23", "posicao": {"latitude": -24.30, "longitude": -53.80, "velocidade": 5}}], now_utc=t0 + timedelta(minutes=40))
+    assert len(repo.closed_trips) == 1
+    assert repo.closed_trips[0]["origem_cerca_id"] == "c-bal1"
+    assert repo.closed_trips[0]["destino_cerca_id"] == "c-bal1"
+    assert repo.closed_trips[0]["tipo_viagem"] == "fabrica_fabrica"

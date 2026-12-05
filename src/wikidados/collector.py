@@ -218,8 +218,9 @@ class TelemetryProcessor:
                             )
                             deliveries_created += 1
 
-                        # Regra das Balanças: saída de Balança inicia viagem oficial
-                        if open_ev.get("cerca_role") == "balanca" and not self._repo.get_open_trip(ativo_id):
+                        # Regra das Balanças: saída de Balança inicia viagem oficial somente se não estiver indo para área interna
+                        going_internal = bool(matched) and cerca_role in ("zona_interna", "fabrica", "abatedouro")
+                        if open_ev.get("cerca_role") == "balanca" and not going_internal and not self._repo.get_open_trip(ativo_id):
                             self._repo.open_trip(
                                 id=str(uuid.uuid4()),
                                 ativo_wikidados_id=ativo_id,
@@ -274,7 +275,7 @@ class TelemetryProcessor:
                         lat_f,
                         lng_f,
                     )
-                if matched and cerca_role == "balanca" and cerca_id != open_trip["origem_cerca_id"]:
+                if matched and cerca_role == "balanca":
                     origem_cat = next(
                         (c.get("categoria", "") for c in cercas if c["wikidados_id"] == open_trip["origem_cerca_id"]),
                         "",
