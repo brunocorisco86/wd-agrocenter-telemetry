@@ -1210,10 +1210,18 @@ class PostgresVoucherRepository:
                     return None
                 end_bound = trip.get("ended_at") or datetime.now(timezone.utc)
                 cur.execute(
-                    "SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at "
-                    "FROM wikidados.posicoes_snapshot "
-                    "WHERE ativo_wikidados_id = %s AND captured_at BETWEEN %s AND %s "
-                    "ORDER BY captured_at ASC LIMIT 500",
+                    """
+                    SELECT s.lat, s.lng, s.velocidade, s.cerca_atual_nome, s.cerca_atual_role,
+                           s.data_hora_gps, s.captured_at,
+                           COALESCE(m.nome, '') AS associado_nome,
+                           COALESCE(m.extensionista, '') AS extensionista
+                    FROM wikidados.posicoes_snapshot s
+                    LEFT JOIN wikidados.mdm_granjas m
+                        ON s.cerca_atual_role = 'granja'
+                       AND m.nucleo = NULLIF(regexp_replace(s.cerca_atual_nome, '\\D', '', 'g'), '')::int
+                    WHERE s.ativo_wikidados_id = %s AND s.captured_at BETWEEN %s AND %s
+                    ORDER BY s.captured_at ASC LIMIT 500
+                    """,
                     (trip["ativo_wikidados_id"], trip["started_at"], end_bound),
                 )
                 trip["points"] = cur.fetchall()
@@ -1306,10 +1314,18 @@ class PostgresVoucherRepository:
                     return None
                 win_start = delivery["chegada_at"] - timedelta(hours=2)
                 cur.execute(
-                    "SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at "
-                    "FROM wikidados.posicoes_snapshot "
-                    "WHERE ativo_wikidados_id = %s AND captured_at BETWEEN %s AND %s "
-                    "ORDER BY captured_at ASC LIMIT 500",
+                    """
+                    SELECT s.lat, s.lng, s.velocidade, s.cerca_atual_nome, s.cerca_atual_role,
+                           s.data_hora_gps, s.captured_at,
+                           COALESCE(m.nome, '') AS associado_nome,
+                           COALESCE(m.extensionista, '') AS extensionista
+                    FROM wikidados.posicoes_snapshot s
+                    LEFT JOIN wikidados.mdm_granjas m
+                        ON s.cerca_atual_role = 'granja'
+                       AND m.nucleo = NULLIF(regexp_replace(s.cerca_atual_nome, '\\D', '', 'g'), '')::int
+                    WHERE s.ativo_wikidados_id = %s AND s.captured_at BETWEEN %s AND %s
+                    ORDER BY s.captured_at ASC LIMIT 500
+                    """,
                     (delivery["ativo_wikidados_id"], win_start, delivery["saida_at"]),
                 )
                 delivery["points"] = cur.fetchall()
@@ -1343,11 +1359,17 @@ class PostgresVoucherRepository:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT lat, lng, velocidade, cerca_atual_nome, data_hora_gps, captured_at
-                    FROM wikidados.posicoes_snapshot
-                    WHERE ativo_wikidados_id = %s
-                      AND captured_at >= NOW() - (%s || ' hours')::interval
-                    ORDER BY captured_at ASC
+                    SELECT s.lat, s.lng, s.velocidade, s.cerca_atual_nome, s.cerca_atual_role,
+                           s.data_hora_gps, s.captured_at,
+                           COALESCE(m.nome, '') AS associado_nome,
+                           COALESCE(m.extensionista, '') AS extensionista
+                    FROM wikidados.posicoes_snapshot s
+                    LEFT JOIN wikidados.mdm_granjas m
+                        ON s.cerca_atual_role = 'granja'
+                       AND m.nucleo = NULLIF(regexp_replace(s.cerca_atual_nome, '\\D', '', 'g'), '')::int
+                    WHERE s.ativo_wikidados_id = %s
+                      AND s.captured_at >= NOW() - (%s || ' hours')::interval
+                    ORDER BY s.captured_at ASC
                     LIMIT %s
                     """,
                     (ativo_wikidados_id, hours, limit),
