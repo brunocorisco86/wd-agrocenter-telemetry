@@ -326,7 +326,7 @@ def create_app(
     # --- Autenticação & Usuários (RBAC 3 níveis) ---
 
     @app.post("/api/v1/auth/login")
-    def login(body: LoginRequest, response: Response) -> dict[str, Any]:
+    def login(body: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
         user = db_repo.get_user_by_username(body.username.strip())
         if not user or not user.get("ativo", True) or not verify_password(body.password, user["password_hash"]):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuário ou senha inválidos")
@@ -337,11 +337,13 @@ def create_app(
             role=user["role"],
             secret=auth_secret,
         )
+        is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         response.set_cookie(
             key=SESSION_COOKIE,
             value=token,
             httponly=True,
             samesite="lax",
+            secure=is_https,
             max_age=86400,
         )
         return {"username": user["username"], "role": user["role"]}

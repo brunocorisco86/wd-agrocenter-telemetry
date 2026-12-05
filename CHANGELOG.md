@@ -6,7 +6,22 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [S
 
 ## [Unreleased]
 
-### Added
+### Added / Changed (2026-12-05)
+- **MER & Auditoria MDM:**
+  - Nova tabela `wikidados.mdm_aviarios` (1.161 aviários ativos de `dados_cadastrais`) enriquecendo `mdm_granjas` com responsável, extensionista, supervisor, capacidade de ração e distâncias logísticas.
+  - Botão **Atualizar Geocercas** (`POST /api/v1/sync`) e criação unitária (sem batch) de geocerca **`+ Cerca 200m`** (`POST /api/v1/mdm/granjas/{nucleo}/criar-cerca` → `POST /cerca` WikiDados) para itens pendentes com coordenadas.
+- **Vouchers Multi-Aviários & Gestão:**
+  - Suporte a múltiplos aviários (`aviarios[]`) na emissão e vínculo de vouchers com resolução automática de núcleos/destinatários/extensionistas exibidos no PWA (`/r/{token}`).
+  - Exclusão unitária (`DELETE /api/v1/vouchers/{token}`) e limpeza total (`DELETE /api/v1/vouchers`).
+- **Dashboards, Fila da Fábrica, Rodagem & KPIs:**
+  - **Fila da Fábrica:** exibição de uma unidade por vez (padrão configurável em Admin via `<select>`, default `EXPEDICAO FABRICA 2`), mapa do pátio com geocerca e pins discretos numerados (`1, 2, 3...`), além de seção/alerta `🚨` para permanência `> 300 min`.
+  - **Rodagem / Km:** nova seção dedicada (`GET /api/v1/rodagem`) com km e viagens por tipo de frota e por caminhão, cálculo suavizado por sinuosidade/Douglas-Peucker e exibição com 1 casa decimal.
+  - **Entregas de Ração:** pesquisa por produtor/núcleo/placa, filtro por tipo de veículo e ordenação por coluna.
+  - **POIs:** margem anti-jitter de `50m` na entrada e filtro mínimo `> 3 min`.
+  - **KPIs:** layout compacto lado a lado, legenda, botão **Ampliar / Voltar ao normal** no mapa, heatmap focado nas maiores velocidades (`> 0 km/h`) e pontos exatos clicáveis para eventos.
+- **Segurança:** cookie de sessão passa a incluir flag `Secure` automaticamente quando servido via HTTPS (`X-Forwarded-Proto: https`).
+
+### Added (Anterior)
 - **Fase 4 (Telemetria Contínua, Dashboards, KPIs, Regras de Balanças/Exceções & Mobile-First C.Vale 60/30/10):**
   - Camada geoespacial pura (`src/wikidados/geo.py`) com Haversine, Ray-Casting para polígonos e classificação de Balanças vs Zonas Internas vs POIs.
   - Coletor periódico in-process (`src/wikidados/collector.py`): snapshot a cada 5 min (`POST /ativo/posicao_atual`), eventos `queclink_gv350ceu` a cada 15 min, viagens Balança-a-Balança com km rodado, entregas de ração (`>= 10 min`), gestão de exceções (`pernoite_casa` / `reparo`) e pruning diário dentro do orçamento de 1 GB.

@@ -5,7 +5,12 @@ Integração minimalista entre a **Agrocenter (Expedição de Ração)** e a **A
 ## Resposta Direta sobre o Voucher de Rastreio
 
 - A API WikiDados v2 (**26 endpoints**) **não possui rota nativa de "voucher de rastreio"** ou link público compartilhável.
-- **Solução arquitetural validada:** usar `GET /cerca/lista` + `POST /entrega_sequenciada` com **`endpointWebhook`** por destino. Enquanto o caminhão percorre o trecho até a granja, a WikiDados envia cada posição recebida do rastreador via `POST` para o nosso serviço, que gera e serve um **Voucher de Rastreio** próprio (enviado ao produtor via Pub/Sub da Agrocenter e expirado automaticamente na chegada à geocerca).
+- **Solução arquitetural validada:** usar `GET /cerca/lista` + `POST /entrega_sequenciada` com **`endpointWebhook`** por destino, além de coletor periódico in-process (`POST /ativo/posicao_atual` a cada 5 min e `POST /eventos_personalizados/lista` a cada 15 min) persistindo telemetria, viagens Balança-a-Balança, entregas de ração, POIs, Fila da Fábrica e Auditoria MDM (`classificacao_aviarios` + `dados_cadastrais`).
+
+## Segurança & Credenciais
+
+- **Zero segredos no código:** todas as chaves (`WIKIDADOS_API_KEY`, `WIKIDADOS_API_SECRET`, `DATABASE_URL`, `AUTH_SECRET`, `ADMIN_BOOTSTRAP_PASSWORD`) são lidas exclusivamente de variáveis de ambiente / `.env` (ignorado pelo Git).
+- **Autenticação & RBAC (3 níveis):** senhas com `hashlib.scrypt` + salt aleatório de 16 bytes; sessão `HMAC-SHA256` em cookie `HttpOnly` (`SameSite=Lax`, `Secure` em HTTPS); mascaramento automático de segredos em logs JSON (`logging_config.py`).
 
 ## Setup Local (`.venv`)
 
