@@ -22,7 +22,7 @@ def test_parse_mtech_csv_skips_empty_nucleo_and_aggregates() -> None:
 
 
 def test_parse_real_export_xlsx_if_present() -> None:
-    xlsx_path = Path("data/raw/export.xlsx")
+    xlsx_path = Path("data/raw/classificacao_aviarios/export.xlsx")
     if not xlsx_path.is_file():
         return
     items = parse_mtech_xlsx(xlsx_path.read_bytes())
